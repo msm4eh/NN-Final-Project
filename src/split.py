@@ -17,33 +17,34 @@ SPLITS = ("train", "val", "test")
 COLUMNS = ["path", "label", "image_id", "source"]
 
 
-def load_crops(csv_path: Path) -> pd.DataFrame:
-    """Read crops.csv and check its columns and labels.
+def load_crops(csv_path: Path, sources: list[str]) -> pd.DataFrame:
+    """Read crops.csv and check its columns, labels and source names.
 
     Args:
         csv_path: Path to crops.csv.
+        sources: Allowed ``source`` values (a typo could let train-only data into val/test).
 
     Returns:
         DataFrame with columns ``path,label,image_id,source``, sorted by path.
 
     Raises:
-        ValueError: If columns are missing or a label is not a known class.
+        ValueError: If columns are missing, or a label or source is unknown.
     """
     df = pd.read_csv(csv_path, dtype=str)
     missing = set(COLUMNS) - set(df.columns)
     if missing:
         raise ValueError(f"{csv_path} is missing columns {sorted(missing)}")
-    unknown = set(df["label"]) - set(CLASSES)
-    if unknown:
-        raise ValueError(f"Unknown labels in {csv_path}: {sorted(unknown)}")
+    for column, allowed in (("label", CLASSES), ("source", sources)):
+        unknown = set(df[column]) - set(allowed)
+        if unknown:
+            raise ValueError(f"Unknown {column} values in {csv_path}: {sorted(unknown)}")
     return df[COLUMNS].sort_values("path", ignore_index=True)
 
 
 def drop_duplicates(df: pd.DataFrame, data_dir: Path) -> tuple[pd.DataFrame, int, int]:
     """Remove rows whose files are byte-identical (same SHA-256).
 
-    If all copies have the same label, the first by path is kept. If the copies
-    disagree on the label, every copy is dropped.
+    Keeps the first copy by path; drops every copy if their labels disagree.
 
     Args:
         df: Crops DataFrame (see ``load_crops``).
@@ -68,13 +69,8 @@ def drop_duplicates(df: pd.DataFrame, data_dir: Path) -> tuple[pd.DataFrame, int
 def _take_fold(df: pd.DataFrame, fraction: float, seed: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Split off about ``fraction`` of the photos, stratified by label and grouped by photo.
 
-    Args:
-        df: Rows to split.
-        fraction: Share of rows to split off (e.g. 0.15).
-        seed: Random seed for the shuffle.
-
-    Returns:
-        ``(rest, taken)`` DataFrames.
+    Args: ``df`` rows to split, ``fraction`` share to take (e.g. 0.15), ``seed`` for the shuffle.
+    Returns: ``(rest, taken)`` DataFrames.
     """
     n_splits = max(2, round(1 / fraction))
     folds = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
@@ -100,7 +96,8 @@ def split_crops(
         Mapping from split name to a DataFrame sorted by path.
 
     Raises:
-        ValueError: If the fractions are malformed.
+        ValueError: If the fractions are malformed, or a train-only photo also
+            appears among the photos that can go to val/test.
     """
     if set(fractions) != set(SPLITS) or abs(sum(fractions.values()) - 1) > 1e-6:
         raise ValueError(f"split_fractions needs keys {SPLITS} summing to 1, got {fractions}")
@@ -108,24 +105,20 @@ def split_crops(
     df = df.sort_values("path", ignore_index=True)
     train_only = df["source"].isin(train_only_sources)
     pool = df[~train_only].reset_index(drop=True)
+    overlap = set(df.loc[train_only, "image_id"]) & set(pool["image_id"])
+    if overlap:
+        raise ValueError(f"{len(overlap)} train-only photos also in the val/test pool, e.g. {sorted(overlap)[:3]}")
 
     rest, test = _take_fold(pool, fractions["test"], seed)
-    rest = rest.reset_index(drop=True)
-    train, val = _take_fold(rest, fractions["val"] / (1 - fractions["test"]), seed)
+    train, val = _take_fold(rest.reset_index(drop=True), fractions["val"] / (1 - fractions["test"]), seed)
     train = pd.concat([train, df[train_only]])
-
-    return {
-        name: part.sort_values("path", ignore_index=True)
-        for name, part in zip(SPLITS, (train, val, test))
-    }
+    return {name: p.sort_values("path", ignore_index=True) for name, p in zip(SPLITS, (train, val, test))}
 
 
 def write_splits(splits: dict[str, pd.DataFrame], out_dir: Path) -> None:
     """Write each split to ``out_dir/<split>.csv``.
 
-    Args:
-        splits: Output of ``split_crops``.
-        out_dir: Folder to write into; created if missing.
+    Args: ``splits`` from ``split_crops``; ``out_dir`` folder to write into (created if missing).
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, part in splits.items():
@@ -135,11 +128,8 @@ def write_splits(splits: dict[str, pd.DataFrame], out_dir: Path) -> None:
 def count_table(splits: dict[str, pd.DataFrame]) -> pd.DataFrame:
     """Count crops per class and split, with totals.
 
-    Args:
-        splits: Output of ``split_crops``.
-
-    Returns:
-        DataFrame with one row per class plus ``total``, one column per split plus ``total``.
+    Args: ``splits`` from ``split_crops``.
+    Returns: DataFrame with a row per class plus ``total`` and a column per split plus ``total``.
     """
     table = pd.DataFrame({name: part["label"].value_counts() for name, part in splits.items()})
     table = table.reindex(CLASSES).fillna(0).astype(int)

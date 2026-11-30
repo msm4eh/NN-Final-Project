@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> None:
     random.seed(seed)
     np.random.seed(seed)
 
-    df = load_crops(data_dir / cfg["crops_csv"])
+    df = load_crops(data_dir / cfg["crops_csv"], cfg["sources"])
     df, removed, conflicting = drop_duplicates(df, data_dir)
     splits = split_crops(df, cfg["split_fractions"], cfg["train_only_sources"], seed)
     out_dir = data_dir / cfg["splits_subdir"]
