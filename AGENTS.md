@@ -49,5 +49,6 @@ pytest
 7. Plan first. Before writing code, list the files you will change and wait for approval.
 8. End AI-assisted commit messages with `Co-authored-by: <model name> <email>`.
 9. **Config files hold only what the code reads.** Record decisions and their reasons in `docs/decisions.md`, not in YAML comments or extra YAML keys. Never delete a decision: mark it `Superseded by D-xx` and add a new entry.
+10. **Before opening a PR, run plain `pytest` from the repo root in a fresh terminal with `.venv` activated.** Not `python -m pytest`, which hides import errors that reviewers will hit.
 
 When an agent repeats a mistake, add a rule here (through a PR).
