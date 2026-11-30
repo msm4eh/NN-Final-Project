@@ -1,0 +1,13 @@
+# Project-wide settings; each issue adds its own keys. Paths relative to the repo root. Reasons: docs/decisions.md
+
+data:
+  data_dir: data
+  crops_csv: crops/crops.csv        # relative to data_dir; columns path,label,image_id,source
+  splits_subdir: splits             # writes data/splits/{train,val,test}.csv
+  split_fractions:                  # approximate, whole photos are split (D-12)
+    train: 0.70
+    val: 0.15
+    test: 0.15
+  sources: [taco_official, taco_unofficial, tuwien]   # allowed values of crops.csv `source`
+  train_only_sources: [taco_unofficial]               # D-03
+  seed: 42

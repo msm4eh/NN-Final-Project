@@ -126,6 +126,12 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Question:** Pad each crop to a square before resizing to 224×224, or resize directly (which distorts long objects like straws and bottles)? Add vertical flip or rotation to training augmentation?
 - **To decide in:** #9
 
+### D-18: Near-duplicate TU Wien photos across splits
+- **Status:** Open
+- **Question:** The split (#8) only removes byte-identical files. All 119 TU Wien photos come from one bin over six months, so near-identical photos can land in both train and test and make madaffald look better than it is. Do we need a near-duplicate check (e.g. grouping photos taken close in time)?
+- **To decide in:** #16
+- **Source:** review of PR #28
+
 ---
 
 ## Tools
