@@ -11,3 +11,19 @@ data:
   sources: [taco_official, taco_unofficial, tuwien]   # allowed values of crops.csv `source`
   train_only_sources: [taco_unofficial]               # D-03
   seed: 42
+
+loader:
+  batch_size: 32
+  num_workers: 2
+  image_size: 224
+  mean: [0.485, 0.456, 0.406]       # ImageNet
+  std: [0.229, 0.224, 0.225]
+  augment:                          # training set only (D-15)
+    crop_scale: [0.7, 1.0]
+    crop_ratio: [1.0, 1.0]
+    hflip_prob: 0.5
+    rotation_degrees: 15
+    brightness: 0.2
+    contrast: 0.2
+    saturation: 0.2
+    hue: 0.02

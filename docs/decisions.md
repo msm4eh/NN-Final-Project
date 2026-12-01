@@ -122,9 +122,13 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **To decide in:** #23
 
 ### D-15: Make crops square by padding, or stretch them?
-- **Status:** Open
+- **Status:** Accepted
+- **Date / by:** 2026-12-01, team
 - **Question:** Pad each crop to a square before resizing to 224×224, or resize directly (which distorts long objects like straws and bottles)? Add vertical flip or rotation to training augmentation?
-- **To decide in:** #9
+- **Decision:** Pad each image to a square, then resize to 224×224 and normalise with ImageNet mean/std. Padding and rotation corners use the ImageNet mean colour (set before colour jitter, which shifts it slightly in training). Training only: `RandomResizedCrop` with `scale=(0.7, 1.0)` and `ratio=(1.0, 1.0)`, horizontal flip, rotation of up to about 15° and small colour jitter. No vertical flip. Val/test have no randomness.
+- **Why:** Padding keeps the real shape of long objects. `ratio=(1.0, 1.0)` is needed because the default random crop stretches images and would undo the padding. The gentle crop scale avoids cutting small objects away. The mean colour becomes about 0 after normalisation (before colour jitter), so it adds no strong black bars.
+- **Alternatives considered:** Resizing directly to 224×224. Rejected because it distorts long objects.
+- **Source:** #9
 
 ### D-18: Near-duplicate TU Wien photos across splits
 - **Status:** Open
