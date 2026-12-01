@@ -32,9 +32,39 @@ Sources:
 - TACO (https://github.com/pedropro/TACO): the Google Drive link above. Official annotations are used for training, validation and test; unofficial annotations for training only.
 - TU Wien (https://researchdata.tuwien.ac.at/records/27k90-dvw73) "Image Dataset of Domestic Organic Waste and Non-Organic Contaminants" (Wolling and Pal, CC BY 4.0, DOI 10.48436/27k90-dvw73) : food waste data
 
-Download the dataset from the link above and unzip it into `data/`. The `data/` folder is git-ignored, so images are never committed. Scripts for preparing the train/val/test split are added in issue #8.
-
 Known limitation: there is no hazardous-waste class. The model cannot recognize batteries, aerosols, paint or bulbs and will sort them into another bin.
+
+### Download the data
+
+`data/` is git-ignored, so images are never committed. Put the raw data in `data/raw/` (commands for Mac/Linux, run from the repo root):
+
+1. **TACO** (about 2.7 GB): download `TACO.zip` from the link above, then
+   ```bash
+   mkdir -p data/raw/taco
+   unzip -q -o ~/Downloads/TACO.zip -d data/raw/taco
+   ```
+2. **TU Wien** (about 5 GB zip, but we only use the 119 food-waste photos): download `tuwien.zip` from the link above, then extract only `images/organic/`:
+   ```bash
+   mkdir -p data/raw/tuwien_organic
+   unzip -q -o ~/Downloads/tuwien.zip 'TUW_2024-SmartTrashCan_Organic_Waste_Dataset/images/organic/*' -d data/raw/tuwien_organic
+   ```
+
+Expected layout:
+```
+data/raw/
+├── taco/TACO/data/
+│   ├── annotations.json          # official TACO: 1,500 photos, 4,784 objects
+│   └── batch_1/ … batch_15/
+└── tuwien_organic/TUW_2024-SmartTrashCan_Organic_Waste_Dataset/images/organic/   # 119 .png
+```
+
+The TACO download contains no `annotations_unofficial.json`, so for now only official TACO is used.
+
+### Prepare the train/val/test split
+
+1. Crop each TACO object into its own image (script added in #23): `python scripts/make_crops.py` → `data/crops/crops.csv`
+2. Split by photo (#8): `python scripts/prepare_data.py --seed 42` → `data/splits/{train,val,test}.csv`, plus a per-class count table
+
 
 ## Project layout
 
