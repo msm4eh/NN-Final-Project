@@ -18,3 +18,19 @@ data:
   min_crop_side: 32                 # px, checked before padding (D-14)
   crop_padding: 0.10                # fraction of box size per side (D-14)
   min_box_inside: 0.5               # boxes less inside the upright photo are counted as "outside"
+
+loader:
+  batch_size: 32
+  num_workers: 2
+  image_size: 224
+  mean: [0.485, 0.456, 0.406]       # ImageNet
+  std: [0.229, 0.224, 0.225]
+  augment:                          # training set only (D-15)
+    crop_scale: [0.7, 1.0]
+    crop_ratio: [1.0, 1.0]
+    hflip_prob: 0.5
+    rotation_degrees: 15
+    brightness: 0.2
+    contrast: 0.2
+    saturation: 0.2
+    hue: 0.02
