@@ -34,6 +34,14 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Why:** More training data helps, but the unofficial labels are less checked, so keeping them out of val/test keeps our reported accuracy trustworthy.
 - **Source:** PR #22
 
+### D-19: Unofficial TACO is optional in code
+- **Status:** Accepted
+- **Date / by:** 2026-12-01, team
+- **Decision:** `scripts/make_crops.py` uses `annotations_unofficial.json` if it exists and otherwise prints a warning and continues with official TACO only. We plan to download the unofficial annotations before #10.
+- **Why:** The file is not in our Drive download, and the crops are needed now for #8 and #9.
+- **Consequence:** D-03 still applies: once added, unofficial TACO goes into training only.
+- **Source:** #23
+
 ---
 
 ## Classes
@@ -116,10 +124,11 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Source:** PR #22
 
 ### D-14: Minimum crop size and padding
-- **Status:** Open
-- **Question:** Skip boxes smaller than 32 px (AI suggestion)? Add padding around each box (e.g. 10%)?
-- **Facts so far:** At 32 px, restaffald in official TACO drops from about 970 to about 626 objects, mostly small cigarette butts.
-- **To decide in:** #23
+- **Status:** Accepted
+- **Date / by:** 2026-12-01, team
+- **Decision:** Skip boxes whose width or height is below 32 px (checked before padding). Pad each kept box by 10% of its width and height on each side, then clip it to the upright photo.
+- **Why:** Tiny crops, mostly cigarette butts, are too blurry once enlarged to 224×224 to learn from. At 32 px, restaffald in official TACO drops from about 970 to about 626 objects, which we accept. Padding keeps object edges from being cut off and gives the model some context.
+- **Source:** #23
 
 ### D-15: Make crops square by padding, or stretch them?
 - **Status:** Open

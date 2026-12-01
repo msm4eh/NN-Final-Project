@@ -11,3 +11,10 @@ data:
   sources: [taco_official, taco_unofficial, tuwien]   # allowed values of crops.csv `source`
   train_only_sources: [taco_unofficial]               # D-03
   seed: 42
+  taco_dir: raw/taco/data           # paths relative to data_dir; COCO file_name is relative to taco_dir
+  taco_official: raw/taco/data/annotations.json
+  taco_unofficial: raw/taco/data/annotations_unofficial.json   # optional (D-19)
+  tuwien_dir: raw/tuwien/images/organic
+  min_crop_side: 32                 # px, checked before padding (D-14)
+  crop_padding: 0.10                # fraction of box size per side (D-14)
+  min_box_inside: 0.5               # boxes less inside the upright photo are counted as "outside"
