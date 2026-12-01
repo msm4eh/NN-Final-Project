@@ -18,6 +18,23 @@ sys.path.insert(0, str(ROOT))  # so `src` imports when run as a plain script
 from src.crops import crop_coco, list_tuwien, load_coco, shared_image_ids, write_crops_csv  # noqa: E402
 
 STATUSES = ["kept", "dropped", "too_small", "missing", "outside"]
+# Boxes counted as "outside" are still cropped (unless no part is inside) and only flagged,
+# as a check that EXIF rotation is right, so they are also counted in "kept".
+COLUMN_NAMES = {"outside": "outside (also in kept)"}
+
+
+def check_inputs(paths: list[Path]) -> None:
+    """Stop with a clear error if a required input path does not exist.
+
+    Args:
+        paths: Required files or folders.
+
+    Raises:
+        SystemExit: Naming the first missing path and pointing to README → "Download the data".
+    """
+    for path in paths:
+        if not path.exists():
+            sys.exit(f'ERROR: {path} not found. See README → "Download the data" for where the raw data must be.')
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -39,6 +56,7 @@ def main(argv: list[str] | None = None) -> None:
     settings = {"min_side": cfg["min_crop_side"], "padding": cfg["crop_padding"],
                 "min_inside": cfg["min_box_inside"]}
 
+    check_inputs([data_dir / cfg["taco_official"], data_dir / cfg["tuwien_dir"]])
     cocos = {"taco_official": load_coco(data_dir / cfg["taco_official"])}
     unofficial_path = data_dir / cfg["taco_unofficial"]
     if unofficial_path.is_file():
@@ -58,7 +76,7 @@ def main(argv: list[str] | None = None) -> None:
     for source, table in tables.items():
         table.loc["total"] = table.sum()
         print(f"\n{source} (outside = kept boxes with < {settings['min_inside']:.0%} inside the upright photo)")
-        print(table.to_string())
+        print(table.rename(columns=COLUMN_NAMES).to_string())
     shared = len(shared_image_ids(*cocos.values())) if len(cocos) == 2 else 0
     print(f"\ntuwien: {sum(r['source'] == 'tuwien' for r in rows)} photos listed as madaffald")
     print(f"Missing photos: {dict(missing)}")

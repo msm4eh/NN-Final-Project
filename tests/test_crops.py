@@ -1,13 +1,15 @@
 """Tests for TACO cropping (issue #23). Uses a fake COCO file and fake images, no real data."""
 import json
+import shutil
 from pathlib import Path
 
 import pandas as pd
+import pytest
 import yaml
 from PIL import Image
 
 from scripts.make_crops import main
-from src.crops import crop_coco, pad_and_clip_box
+from src.crops import crop_coco, list_tuwien, pad_and_clip_box
 from src.split import COLUMNS
 
 SETTINGS = {"min_side": 32, "padding": 0.10, "min_inside": 0.5}
@@ -94,6 +96,29 @@ def test_missing_unofficial_warns_and_writes_csv(tmp_path, capsys):
     assert tuwien["image_id"] == "tuwien/organic/a.png" and tuwien["label"] == "madaffald"
     assert tuwien["path"] == "raw/tuwien/images/organic/a.png"
     assert df["path"].is_monotonic_increasing
+
+
+def test_list_tuwien_finds_png_and_jpg(tmp_path):
+    organic = tmp_path / "raw/tuwien_organic/images/organic"
+    for name in ["a.png", "b.jpg", "c.JPG", "d.jpeg"]:
+        _photo(organic / name)
+    (organic / "notes.txt").write_text("not a photo")
+    rows = list_tuwien(organic, tmp_path)
+    assert [r["image_id"] for r in rows] == [f"tuwien/organic/{n}" for n in ["a.png", "b.jpg", "c.JPG", "d.jpeg"]]
+    assert rows[1]["path"] == "raw/tuwien_organic/images/organic/b.jpg"
+
+
+@pytest.mark.parametrize("missing", ["raw/taco/data/annotations.json", "raw/tuwien/images/organic"])
+def test_missing_required_input_stops(tmp_path, missing):
+    cfg = _setup_data(tmp_path, False)
+    target = tmp_path / missing
+    if target.is_dir():
+        shutil.rmtree(target)
+    else:
+        target.unlink()
+    with pytest.raises(SystemExit, match="Download the data") as err:
+        main(["--config", str(cfg), "--data-dir", str(tmp_path)])
+    assert missing in str(err.value)
 
 
 def test_unofficial_overlap_reported(tmp_path, capsys):

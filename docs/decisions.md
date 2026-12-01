@@ -145,6 +145,13 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **To decide in:** #16
 - **Source:** review of PR #28
 
+### D-20: Flag boxes that fall mostly outside the upright photo
+- **Status:** Accepted
+- **Date / by:** 2026-12-01, team
+- **Decision:** After turning a photo upright, a box with less than 50% of its area inside the photo is counted as "outside" (`min_box_inside: 0.5` in `configs/default.yaml`). It is still cropped if any part is inside; the count is a warning flag, not a separate outcome.
+- **Why:** A large "outside" count would mean the EXIF rotation and the TACO boxes don't line up, so the crops would show the wrong thing. On official TACO it is 0.
+- **Source:** #23, review of the PR
+
 ---
 
 ## Tools
