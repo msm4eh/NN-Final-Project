@@ -34,6 +34,14 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Why:** More training data helps, but the unofficial labels are less checked, so keeping them out of val/test keeps our reported accuracy trustworthy.
 - **Source:** PR #22
 
+### D-19: Unofficial TACO is optional in code
+- **Status:** Accepted
+- **Date / by:** 2026-12-01, team
+- **Decision:** `scripts/make_crops.py` uses `annotations_unofficial.json` if it exists and otherwise prints a warning and continues with official TACO only. We plan to download the unofficial annotations before #10.
+- **Why:** The file is not in our Drive download, and the crops are needed now for #8 and #9.
+- **Consequence:** D-03 still applies: once added, unofficial TACO goes into training only.
+- **Source:** #23
+
 ---
 
 ## Classes
@@ -116,10 +124,11 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Source:** PR #22
 
 ### D-14: Minimum crop size and padding
-- **Status:** Open
-- **Question:** Skip boxes smaller than 32 px (AI suggestion)? Add padding around each box (e.g. 10%)?
-- **Facts so far:** At 32 px, restaffald in official TACO drops from about 970 to about 626 objects, mostly small cigarette butts.
-- **To decide in:** #23
+- **Status:** Accepted
+- **Date / by:** 2026-12-01, team
+- **Decision:** Skip boxes whose width or height is below 32 px (checked before padding). Pad each kept box by 10% of its width and height on each side, then clip it to the upright photo.
+- **Why:** Tiny crops, mostly cigarette butts, are too blurry once enlarged to 224×224 to learn from. At 32 px, restaffald in official TACO drops from about 970 to about 626 objects, which we accept. Padding keeps object edges from being cut off and gives the model some context.
+- **Source:** #23
 
 ### D-15: Make crops square by padding, or stretch them?
 - **Status:** Accepted
@@ -135,6 +144,13 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Question:** The split (#8) only removes byte-identical files. All 119 TU Wien photos come from one bin over six months, so near-identical photos can land in both train and test and make madaffald look better than it is. Do we need a near-duplicate check (e.g. grouping photos taken close in time)?
 - **To decide in:** #16
 - **Source:** review of PR #28
+
+### D-20: Flag boxes that fall mostly outside the upright photo
+- **Status:** Accepted
+- **Date / by:** 2026-12-01, team
+- **Decision:** After turning a photo upright, a box with less than 50% of its area inside the photo is counted as "outside" (`min_box_inside: 0.5` in `configs/default.yaml`). It is still cropped if any part is inside; the count is a warning flag, not a separate outcome.
+- **Why:** A large "outside" count would mean the EXIF rotation and the TACO boxes don't line up, so the crops would show the wrong thing. On official TACO it is 0.
+- **Source:** #23, review of the PR
 
 ---
 
