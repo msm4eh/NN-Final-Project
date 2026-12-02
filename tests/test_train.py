@@ -62,7 +62,9 @@ def test_train_writes_run_folder(cfg, tmp_path):
     assert 0 <= saved["majority_baseline_val_acc"] <= 1
     assert len(pd.read_csv(run / "log.csv")) == 2
     assert metrics == saved
-
+    ckpt = torch.load(run / "best.pt", weights_only=False)
+    assert set(ckpt) >= {"model_state", "config"}
+    assert ckpt["config"]["train"]["model"] == "resnet18"
 
 def test_train_never_loads_test_split(cfg, tmp_path):
     (tmp_path / "splits" / "test.csv").unlink()

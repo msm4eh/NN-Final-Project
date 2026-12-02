@@ -173,7 +173,7 @@ def train(
             logger.info("epoch %d: train %.4f/%.4f val %.4f/%.4f", epoch, train_loss, train_acc, val_loss, val_acc)
             if val_loss < best["val_loss"]:
                 best = {"val_loss": val_loss, "val_acc": val_acc, "epoch": epoch}
-                torch.save({"model_state": model.state_dict(), "classes": CLASSES, "epoch": epoch}, out_dir / "best.pt")
+                torch.save({"model_state": model.state_dict(), "config": cfg, "classes": CLASSES, "epoch": epoch}, out_dir / "best.pt")
                 stale = 0
             else:
                 stale += 1
