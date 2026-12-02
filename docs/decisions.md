@@ -165,6 +165,10 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Source:** PR #18
 
 ### D-17: Choice of Grad-CAM implementation
-- **Status:** Open
+- **Status:** Accepted
+- **Date / by:** 2026-12-02, team
 - **Question:** Write Grad-CAM by hand with PyTorch hooks, or use the `pytorch-grad-cam` library?
-- **To decide in:** #14
+- **Decision:** Write it by hand in `src/explain/gradcam.py`. A forward hook on `layer4` saves the activations and `torch.autograd.grad` gives their gradients.
+- **Why:** About 50 lines, no new dependency, and D-16 chose PyTorch for hook access. `autograd.grad` leaves the parameters' `.grad` untouched and leaves no tensor hook behind.
+- **Alternatives considered:** `pytorch-grad-cam`. Rejected because it adds a dependency for little code.
+- **Source:** #14
