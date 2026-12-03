@@ -50,13 +50,18 @@ def pick_device(name: str) -> torch.device:
     """Choose the compute device.
 
     Args:
-        name: ``"auto"`` (GPU if available, else CPU), or a torch device name.
+        name: ``"auto"`` (CUDA GPU, else Apple GPU, else CPU), or a torch device name.
 
     Returns:
         The torch device.
     """
     if name == "auto":
-        name = "cuda" if torch.cuda.is_available() else "cpu"
+        if torch.cuda.is_available():
+            name = "cuda"
+        elif torch.backends.mps.is_available():
+            name = "mps"
+        else:
+            name = "cpu"
     return torch.device(name)
 
 
@@ -137,12 +142,13 @@ def train(
         The contents of ``metrics.json`` as a dict.
     """
     tcfg = cfg["train"]
+    seed = cfg["data"]["seed"]  # one seed for splits, loaders and training
     epochs = epochs or tcfg["epochs"]
     run_name = run_name or tcfg["run_name"]
     out_dir = ROOT / tcfg["output_dir"] / run_name  # an absolute output_dir is used as it is
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    set_seed(tcfg["seed"])
+    set_seed(seed)
     device = pick_device(tcfg["device"])
     loaders = get_dataloaders(cfg)  # train and val only
     model = build_model(tcfg["model"], len(CLASSES), tcfg["pretrained"]).to(device)
@@ -151,10 +157,10 @@ def train(
     scheduler = CosineAnnealingLR(optimizer, T_max=epochs)
 
     baseline = majority_baseline(loaders["train"].dataset.targets, loaders["val"].dataset.targets)
-    logger.info("Seed %d, device %s, majority baseline val acc %.4f", tcfg["seed"], device, baseline)
+    logger.info("Seed %d, device %s, majority baseline val acc %.4f", seed, device, baseline)
 
     with open(out_dir / "config.yaml", "w", encoding="utf-8") as f:
-        yaml.safe_dump({**cfg, "run": {"seed": tcfg["seed"], "epochs": epochs, "limit_batches": limit_batches}}, f)
+        yaml.safe_dump({**cfg, "run": {"seed": seed, "epochs": epochs, "limit_batches": limit_batches}}, f)
 
     best = {"val_loss": float("inf"), "val_acc": 0.0, "epoch": 0}
     stale, epochs_run = 0, 0
@@ -183,7 +189,7 @@ def train(
 
     metrics = {
         "run_name": run_name,
-        "seed": tcfg["seed"],
+        "seed": seed,
         "classes": CLASSES,
         "train_size": len(loaders["train"].dataset),
         "val_size": len(loaders["val"].dataset),

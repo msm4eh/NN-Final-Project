@@ -12,7 +12,7 @@ from PIL import Image
 from src.labels import CLASSES
 from src.model import build_model
 from src.split import COLUMNS
-from src.train import majority_baseline, train
+from src.train import majority_baseline, pick_device, train
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "default.yaml"
 
@@ -29,6 +29,12 @@ def test_build_model_rejects_unknown_name():
 
 def test_majority_baseline():
     assert majority_baseline([0, 0, 1], [0, 1, 1, 0]) == 0.5
+
+
+def test_pick_device_prefers_mps_when_no_cuda(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: True)
+    assert pick_device("auto").type == "mps"
 
 
 @pytest.fixture
@@ -57,7 +63,7 @@ def test_train_writes_run_folder(cfg, tmp_path):
     for name in ("best.pt", "metrics.json", "log.csv", "config.yaml"):
         assert (run / name).exists()
     saved = json.loads((run / "metrics.json").read_text())
-    assert saved["seed"] == cfg["train"]["seed"]
+    assert saved["seed"] == cfg["data"]["seed"]
     assert saved["epochs_run"] == 2
     assert 0 <= saved["majority_baseline_val_acc"] <= 1
     assert len(pd.read_csv(run / "log.csv")) == 2

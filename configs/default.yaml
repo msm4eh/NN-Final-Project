@@ -44,5 +44,4 @@ train:
   lr: 0.0003
   weight_decay: 0.01
   patience: 5                       # early stopping, in epochs without val loss improvement
-  seed: 42
-  device: auto                      # auto = GPU if available, else CPU
+  device: auto                      # auto = CUDA, else Apple GPU (mps), else CPU; use cpu to reproduce exactly
