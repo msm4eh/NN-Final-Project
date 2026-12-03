@@ -34,3 +34,14 @@ loader:
     contrast: 0.2
     saturation: 0.2
     hue: 0.02
+
+train:
+  run_name: baseline_resnet18
+  output_dir: outputs               # run folder: outputs/<run_name>/
+  model: resnet18
+  pretrained: true
+  epochs: 30
+  lr: 0.0003
+  weight_decay: 0.01
+  patience: 5                       # early stopping, in epochs without val loss improvement
+  device: auto                      # auto = CUDA, else Apple GPU (mps), else CPU; use cpu to reproduce exactly

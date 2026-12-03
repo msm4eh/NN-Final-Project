@@ -41,6 +41,15 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Why:** The file is not in our Drive download, and the crops are needed now for #8 and #9.
 - **Consequence:** D-03 still applies: once added, unofficial TACO goes into training only.
 - **Source:** #23
+- **Partly superseded by D-21:** the plan to download unofficial TACO before #10.
+
+### D-21: Train the #10 baseline on official TACO only; compare unofficial TACO later
+- **Status:** Accepted
+- **Date / by:** 2026-12-02, team (proposed by msm4eh in PR #35)
+- **Decision:** The #10 baseline uses official TACO plus TU Wien only, so #10 does not block #11, #14 and #15. One person downloads unofficial TACO with TACO's `download.py`, records how many of the 3,831 photos arrive and adds the steps to the README. A new experiment issue then compares the same model with and without unofficial data.
+- **Why:** Unofficial labels are less checked, so we measure whether it helps instead of assuming it does. Val and test are the same either way, because train-only rows are set aside before the split (D-03).
+- **Supersedes:** the "download before #10" part of D-19.
+- **Source:** PR #35
 
 ---
 
@@ -151,6 +160,18 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Decision:** After turning a photo upright, a box with less than 50% of its area inside the photo is counted as "outside" (`min_box_inside: 0.5` in `configs/default.yaml`). It is still cropped if any part is inside; the count is a warning flag, not a separate outcome.
 - **Why:** A large "outside" count would mean the EXIF rotation and the TACO boxes don't line up, so the crops would show the wrong thing. On official TACO it is 0.
 - **Source:** #23, review of the PR
+
+---
+
+## Training
+
+### D-22: Baseline training settings
+- **Status:** Accepted
+- **Date / by:** 2026-12-03, Penelope (review of PR #35)
+- **Decision:** Fine-tune all layers of an ImageNet-pretrained ResNet-18 with AdamW (lr 3e-4, weight decay 0.01), cross-entropy without class weights, a cosine learning-rate schedule over at most 30 epochs, and early stopping on val loss with patience 5. `best.pt` is the epoch with the lowest val loss.
+- **Why:** These are common fine-tuning defaults, not tuned values; hyperparameter search is out of scope for #10. Class weights are left out because imbalance is the subject of #13.
+- **Result:** Best val accuracy 0.7044 (epoch 2) against a majority baseline of 0.5509; early stop after epoch 7.
+- **Source:** #10, PR #35
 
 ---
 
