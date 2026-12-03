@@ -1,11 +1,19 @@
-"""Tests for src/explain/gradcam.py (issue #14). Random weights, no download, no data."""
+"""Tests for src/explain/gradcam.py and scripts/run_gradcam.py (issue #14).
+
+Random weights and fake images only: no download, no real data.
+"""
 import numpy as np
 import pytest
 import torch
+import yaml
+from PIL import Image
 from torchvision.models import resnet18
 
+from scripts.run_gradcam import main
 from src.explain.gradcam import gradcam, overlay
 from src.labels import CLASSES
+from src.model import build_model
+from tests.test_data import cfg  # noqa: F401  (fixture: fake images and split CSVs in tmp_path)
 
 MEAN = [0.485, 0.456, 0.406]
 STD = [0.229, 0.224, 0.225]
@@ -67,3 +75,23 @@ def test_overlay_shape_range_and_denormalisation():
     assert blended.min() >= 0 and blended.max() <= 1
     plain = overlay(mean_image, heatmap, MEAN, STD, alpha=0.0)
     np.testing.assert_allclose(plain, np.broadcast_to(MEAN, (8, 8, 3)), atol=1e-6)
+
+
+@pytest.mark.parametrize("random_init", [False, True])
+def test_main_saves_png_per_class(cfg, tmp_path, random_init):  # noqa: F811
+    config = tmp_path / "config.yaml"
+    config.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    torch.manual_seed(0)
+    ckpt = tmp_path / "best.pt"
+    model = build_model("resnet18", len(CLASSES), pretrained=False)  # random weights, no download
+    torch.save({"model_state": model.state_dict(), "classes": CLASSES, "epoch": 0}, ckpt)
+    output = tmp_path / "gradcam"
+    args = ["--ckpt", str(ckpt), "--config", str(config), "--output", str(output), "--n", "1"]
+
+    main(args + (["--random-init"] if random_init else []))
+
+    grids = output / "random_init" if random_init else output
+    assert sorted(p.name for p in grids.glob("*.png")) == sorted(f"{c}.png" for c in CLASSES)
+    for path in grids.glob("*.png"):
+        with Image.open(path) as image:
+            assert image.format == "PNG"
