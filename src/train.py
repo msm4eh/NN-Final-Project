@@ -100,7 +100,11 @@ def make_optimizer(model: nn.Module, tcfg: dict) -> AdamW:
 
 
 def apply_overrides(
-    cfg: dict, seed: int | None = None, freeze_backbone: bool = False, backbone_lr_factor: float | None = None
+    cfg: dict,
+    seed: int | None = None,
+    freeze_backbone: bool = False,
+    backbone_lr_factor: float | None = None,
+    device: str | None = None,
 ) -> dict:
     """Apply command-line overrides to the config, so the saved config.yaml shows them.
 
@@ -109,6 +113,7 @@ def apply_overrides(
         seed: If given, replaces ``data.seed`` (the one seed for loaders and training).
         freeze_backbone: If True, sets ``train.freeze_backbone``.
         backbone_lr_factor: If given, replaces ``train.backbone_lr_factor``.
+        device: If given (e.g. ``"cpu"``), replaces ``train.device``.
 
     Returns:
         The same config.
@@ -119,6 +124,8 @@ def apply_overrides(
         cfg["train"]["freeze_backbone"] = True
     if backbone_lr_factor is not None:
         cfg["train"]["backbone_lr_factor"] = backbone_lr_factor
+    if device is not None:
+        cfg["train"]["device"] = device
     return cfg
 
 
@@ -277,11 +284,12 @@ def main() -> None:
     parser.add_argument("--seed", type=int, help="override data.seed (loaders and training)")
     parser.add_argument("--freeze-backbone", action="store_true", help="train only the final layer")
     parser.add_argument("--backbone-lr-factor", type=float, help="backbone lr = train.lr * this factor")
+    parser.add_argument("--device", help="override train.device, e.g. cpu, mps or cuda")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     with open(args.config, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
-    apply_overrides(cfg, args.seed, args.freeze_backbone, args.backbone_lr_factor)
+    apply_overrides(cfg, args.seed, args.freeze_backbone, args.backbone_lr_factor, args.device)
     train(cfg, args.epochs, args.limit_batches, args.run_name)
 
 

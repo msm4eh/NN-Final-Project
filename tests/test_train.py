@@ -109,10 +109,11 @@ def test_make_optimizer_uses_separate_learning_rates():
 
 
 def test_apply_overrides():
-    cfg = {"data": {"seed": 42}, "train": {"freeze_backbone": False, "backbone_lr_factor": 1.0}}
-    assert apply_overrides(cfg) == {"data": {"seed": 42}, "train": {"freeze_backbone": False, "backbone_lr_factor": 1.0}}
-    apply_overrides(cfg, seed=7, freeze_backbone=True, backbone_lr_factor=0.1)
-    assert cfg == {"data": {"seed": 7}, "train": {"freeze_backbone": True, "backbone_lr_factor": 0.1}}
+    train_cfg = {"freeze_backbone": False, "backbone_lr_factor": 1.0, "device": "auto"}
+    cfg = {"data": {"seed": 42}, "train": dict(train_cfg)}
+    assert apply_overrides(cfg) == {"data": {"seed": 42}, "train": train_cfg}
+    apply_overrides(cfg, seed=7, freeze_backbone=True, backbone_lr_factor=0.1, device="cpu")
+    assert cfg == {"data": {"seed": 7}, "train": {"freeze_backbone": True, "backbone_lr_factor": 0.1, "device": "cpu"}}
 
 
 def test_full_run_reports_macro_f1_and_gap(cfg):
