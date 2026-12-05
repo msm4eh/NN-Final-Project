@@ -177,7 +177,7 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 
 ## Explainability
 
-### D-23: How "attention in box" is measured
+### D-24: How "attention in box" is measured
 - **Status:** Accepted
 - **Date / by:** 2026-12-05, Cosette
 - **Decision:** For each TACO crop in val, the share is the Grad-CAM mass on pixels whose centre lies inside the object's box, divided by the total mass, at the 224×224 network input. Grad-CAM targets the predicted class. The box is the raw annotation box (not the padded crop window), recomputed from the annotation JSON with `pad_and_clip_box`, clipped to the crop window (boxes can extend past the photo edge, D-20), then mapped through pad-to-square and resize. The box's share of the input area is reported next to it as the value a uniform heatmap would give. An all-zero heatmap gives no value (NaN).
