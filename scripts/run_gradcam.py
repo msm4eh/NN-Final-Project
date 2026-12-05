@@ -27,6 +27,7 @@ from src.data import TrashDataset, build_transforms  # noqa: E402
 from src.explain.gradcam import denormalise, gradcam, overlay  # noqa: E402
 from src.labels import CLASSES  # noqa: E402
 from src.model import build_model  # noqa: E402  (added by #10)
+from src.train import pick_device  # noqa: E402
 
 
 def predict(model: torch.nn.Module, dataset: TrashDataset, batch_size: int, device: torch.device):
@@ -101,7 +102,7 @@ def main(argv: list[str] | None = None) -> None:
     ckpt = torch.load(args.ckpt, map_location="cpu")
     if ckpt["classes"] != CLASSES:
         raise ValueError(f"Checkpoint classes {ckpt['classes']} differ from configs/categories.yaml {CLASSES}")
-    model = build_model("resnet18", len(CLASSES), pretrained=False)
+    model = build_model(ckpt["config"]["train"]["model"], len(CLASSES), pretrained=False)
     output = args.output
     if args.random_init:
         output = output / "random_init"
@@ -109,7 +110,7 @@ def main(argv: list[str] | None = None) -> None:
     else:
         model.load_state_dict(ckpt["model_state"])
         print(f"Loaded {args.ckpt} (epoch {ckpt['epoch']})")
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = pick_device(cfg["train"]["device"])
     model.to(device).eval()
 
     data_dir = ROOT / data_cfg["data_dir"]

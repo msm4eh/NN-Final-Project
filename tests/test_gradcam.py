@@ -79,12 +79,13 @@ def test_overlay_shape_range_and_denormalisation():
 
 @pytest.mark.parametrize("random_init", [False, True])
 def test_main_saves_png_per_class(cfg, tmp_path, random_init):  # noqa: F811
+    cfg["train"]["device"] = "cpu"  # same result on every machine
     config = tmp_path / "config.yaml"
     config.write_text(yaml.safe_dump(cfg), encoding="utf-8")
     torch.manual_seed(0)
     ckpt = tmp_path / "best.pt"
     model = build_model("resnet18", len(CLASSES), pretrained=False)  # random weights, no download
-    torch.save({"model_state": model.state_dict(), "classes": CLASSES, "epoch": 0}, ckpt)
+    torch.save({"model_state": model.state_dict(), "config": cfg, "classes": CLASSES, "epoch": 0}, ckpt)
     output = tmp_path / "gradcam"
     args = ["--ckpt", str(ckpt), "--config", str(config), "--output", str(output), "--n", "1"]
 
