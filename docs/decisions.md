@@ -182,7 +182,7 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Date / by:** 2026-12-05, Cosette
 - **Decision:** For each TACO crop in val, the share is the Grad-CAM mass on pixels whose centre lies inside the object's box, divided by the total mass, at the 224×224 network input. Grad-CAM targets the predicted class. The box is the raw annotation box (not the padded crop window), recomputed from the annotation JSON with `pad_and_clip_box`, clipped to the crop window (boxes can extend past the photo edge, D-20), then mapped through pad-to-square and resize. The box's share of the input area is reported next to it as the value a uniform heatmap would give. An all-zero heatmap gives no value (NaN).
 - **Why:** The predicted class is the one whose evidence we want to locate, also for wrong predictions. Without the uniform baseline a share cannot be read: 0.7 is strong for a box covering 30% of the input and meaningless for one covering 80%.
-- **Source:** #16 (step 2)
+- **Source:** #16 (step 1)
 
 ---
 

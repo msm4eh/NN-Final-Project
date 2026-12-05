@@ -40,6 +40,8 @@ gradcam:
   alpha: 0.4                        # heatmap weight in the overlay
   target_layer: layer4
   colormap: jet
+predict_folder:
+  top_k: 3                          # classes listed per photo
 train:
   run_name: baseline_resnet18
   output_dir: outputs               # run folder: outputs/<run_name>/
