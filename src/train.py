@@ -1,4 +1,4 @@
-"""Train the baseline ResNet-18 classifier (issue #10).
+"""Train the baseline ResNet-18 classifier (issues #10, #12).
 
 Usage:
     python -m src.train --config configs/default.yaml
@@ -26,8 +26,10 @@ from torch.optim.lr_scheduler import CosineAnnealingLR
 from torch.utils.data import DataLoader
 
 from src.data import get_dataloaders
+from src.evaluate import compute_metrics, predict
 from src.labels import CLASSES
-from src.model import build_model
+from src.model import build_model, keep_frozen_backbone_in_eval
+from src.split import load_crops
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG_COLUMNS = ["epoch", "train_loss", "train_acc", "val_loss", "val_acc", "lr"]
@@ -79,6 +81,54 @@ def majority_baseline(train_targets: list[int], val_targets: list[int]) -> float
     return sum(t == majority for t in val_targets) / len(val_targets)
 
 
+def make_optimizer(model: nn.Module, tcfg: dict) -> AdamW:
+    """Build AdamW with one learning rate for the final layer and one for the backbone.
+
+    Args:
+        model: Model whose final layer is called ``fc``.
+        tcfg: The ``train`` section: ``lr``, ``weight_decay`` and ``backbone_lr_factor``.
+
+    Returns:
+        Optimizer whose first group is the final layer at ``lr``. A second group,
+        the backbone at ``lr * backbone_lr_factor``, exists only if the backbone is trainable.
+    """
+    groups = [{"params": list(model.fc.parameters()), "lr": tcfg["lr"]}]
+    backbone = [p for n, p in model.named_parameters() if not n.startswith("fc.") and p.requires_grad]
+    if backbone:
+        groups.append({"params": backbone, "lr": tcfg["lr"] * tcfg["backbone_lr_factor"]})
+    return AdamW(groups, weight_decay=tcfg["weight_decay"])
+
+
+def apply_overrides(
+    cfg: dict,
+    seed: int | None = None,
+    freeze_backbone: bool = False,
+    backbone_lr_factor: float | None = None,
+    device: str | None = None,
+) -> dict:
+    """Apply command-line overrides to the config, so the saved config.yaml shows them.
+
+    Args:
+        cfg: Full config; it is changed in place.
+        seed: If given, replaces ``data.seed`` (the one seed for loaders and training).
+        freeze_backbone: If True, sets ``train.freeze_backbone``.
+        backbone_lr_factor: If given, replaces ``train.backbone_lr_factor``.
+        device: If given (e.g. ``"cpu"``), replaces ``train.device``.
+
+    Returns:
+        The same config.
+    """
+    if seed is not None:
+        cfg["data"]["seed"] = seed
+    if freeze_backbone:
+        cfg["train"]["freeze_backbone"] = True
+    if backbone_lr_factor is not None:
+        cfg["train"]["backbone_lr_factor"] = backbone_lr_factor
+    if device is not None:
+        cfg["train"]["device"] = device
+    return cfg
+
+
 def run_epoch(
     model: nn.Module,
     loader: DataLoader,
@@ -102,6 +152,7 @@ def run_epoch(
     """
     training = optimizer is not None
     model.train(training)
+    keep_frozen_backbone_in_eval(model)
     total_loss, correct, seen = 0.0, 0, 0
     with torch.set_grad_enabled(training):
         for i, (images, labels) in enumerate(loader):
@@ -151,9 +202,9 @@ def train(
     set_seed(seed)
     device = pick_device(tcfg["device"])
     loaders = get_dataloaders(cfg)  # train and val only
-    model = build_model(tcfg["model"], len(CLASSES), tcfg["pretrained"]).to(device)
+    model = build_model(tcfg["model"], len(CLASSES), tcfg["pretrained"], tcfg["freeze_backbone"]).to(device)
     criterion = nn.CrossEntropyLoss()
-    optimizer = AdamW(model.parameters(), lr=tcfg["lr"], weight_decay=tcfg["weight_decay"])
+    optimizer = make_optimizer(model, tcfg)
     scheduler = CosineAnnealingLR(optimizer, T_max=epochs)
 
     baseline = majority_baseline(loaders["train"].dataset.targets, loaders["val"].dataset.targets)
@@ -162,7 +213,7 @@ def train(
     with open(out_dir / "config.yaml", "w", encoding="utf-8") as f:
         yaml.safe_dump({**cfg, "run": {"seed": seed, "epochs": epochs, "limit_batches": limit_batches}}, f)
 
-    best = {"val_loss": float("inf"), "val_acc": 0.0, "epoch": 0}
+    best = {"val_loss": float("inf"), "val_acc": 0.0, "train_acc": 0.0, "epoch": 0}
     stale, epochs_run = 0, 0
     start = time.time()
     with open(out_dir / "log.csv", "w", newline="", encoding="utf-8") as f:
@@ -178,7 +229,7 @@ def train(
             f.flush()
             logger.info("epoch %d: train %.4f/%.4f val %.4f/%.4f", epoch, train_loss, train_acc, val_loss, val_acc)
             if val_loss < best["val_loss"]:
-                best = {"val_loss": val_loss, "val_acc": val_acc, "epoch": epoch}
+                best = {"val_loss": val_loss, "val_acc": val_acc, "train_acc": train_acc, "epoch": epoch}
                 torch.save({"model_state": model.state_dict(), "config": cfg, "classes": CLASSES, "epoch": epoch}, out_dir / "best.pt")
                 stale = 0
             else:
@@ -186,6 +237,16 @@ def train(
                 if stale >= tcfg["patience"]:
                     logger.info("Early stopping: no val loss improvement for %d epochs", stale)
                     break
+
+    val_macro_f1, val_acc_per_source = None, None
+    if limit_batches is None:  # smoke runs skip the extra full pass over val
+        model.load_state_dict(torch.load(out_dir / "best.pt", map_location=device)["model_state"])
+        y_true, y_pred, _ = predict(model, loaders["val"], device)
+        data_cfg = cfg["data"]
+        val_csv = ROOT / data_cfg["data_dir"] / data_cfg["splits_subdir"] / "val.csv"
+        sources = load_crops(val_csv, data_cfg["sources"])["source"].tolist()  # same order as the loader
+        val_metrics = compute_metrics(y_true, y_pred, sources)
+        val_macro_f1, val_acc_per_source = val_metrics["macro_f1"], val_metrics["accuracy_per_source"]
 
     metrics = {
         "run_name": run_name,
@@ -197,6 +258,10 @@ def train(
         "best_epoch": best["epoch"],
         "best_val_loss": best["val_loss"],
         "best_val_acc": best["val_acc"],
+        "best_train_acc": best["train_acc"],
+        "train_val_gap": best["train_acc"] - best["val_acc"],
+        "val_macro_f1": val_macro_f1,
+        "val_accuracy_per_source": val_acc_per_source,
         "majority_baseline_val_acc": baseline,
         "beats_majority_baseline": best["val_acc"] > baseline,
         "stopped_early": epochs_run < epochs,
@@ -216,10 +281,15 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, help="override train.epochs")
     parser.add_argument("--limit-batches", type=int, help="batches per epoch, for smoke runs")
     parser.add_argument("--run-name", help="override train.run_name (use for smoke runs)")
+    parser.add_argument("--seed", type=int, help="override data.seed (loaders and training)")
+    parser.add_argument("--freeze-backbone", action="store_true", help="train only the final layer")
+    parser.add_argument("--backbone-lr-factor", type=float, help="backbone lr = train.lr * this factor")
+    parser.add_argument("--device", help="override train.device, e.g. cpu, mps or cuda")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     with open(args.config, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
+    apply_overrides(cfg, args.seed, args.freeze_backbone, args.backbone_lr_factor, args.device)
     train(cfg, args.epochs, args.limit_batches, args.run_name)
 
 

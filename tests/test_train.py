@@ -12,7 +12,7 @@ from PIL import Image
 from src.labels import CLASSES
 from src.model import build_model
 from src.split import COLUMNS
-from src.train import majority_baseline, pick_device, train
+from src.train import apply_overrides, majority_baseline, make_optimizer, pick_device, run_epoch, train
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "default.yaml"
 
@@ -81,3 +81,52 @@ def test_early_stopping(cfg):
     cfg["train"].update(lr=0.0, patience=1, epochs=5)  # lr 0: val loss never improves after epoch 1
     metrics = train(cfg, limit_batches=1)
     assert metrics["stopped_early"] and metrics["epochs_run"] == 2
+
+
+def test_freeze_backbone_trains_only_the_final_layer():
+    model = build_model("resnet18", num_classes=len(CLASSES), pretrained=False, freeze_backbone=True)
+    trainable = {n for n, p in model.named_parameters() if p.requires_grad}
+    assert trainable == {"fc.weight", "fc.bias"}
+    assert all(p.requires_grad for p in build_model("resnet18", 3, pretrained=False).parameters())
+
+
+def test_frozen_backbone_batchnorm_statistics_do_not_change():
+    model = build_model("resnet18", num_classes=len(CLASSES), pretrained=False, freeze_backbone=True)
+    before = model.layer1[0].bn1.running_mean.clone()
+    data = [(torch.randn(4, 3, 64, 64), torch.tensor([0, 1, 2, 3]))]
+    optimizer = make_optimizer(model, {"lr": 0.1, "weight_decay": 0.0, "backbone_lr_factor": 1.0})
+    run_epoch(model, data, torch.nn.CrossEntropyLoss(), torch.device("cpu"), optimizer)
+    assert torch.equal(model.layer1[0].bn1.running_mean, before)
+
+
+def test_make_optimizer_uses_separate_learning_rates():
+    tcfg = {"lr": 0.01, "weight_decay": 0.0, "backbone_lr_factor": 0.1}
+    model = build_model("resnet18", num_classes=len(CLASSES), pretrained=False)
+    head, backbone = make_optimizer(model, tcfg).param_groups
+    assert head["lr"] == pytest.approx(0.01) and backbone["lr"] == pytest.approx(0.001)
+    frozen = build_model("resnet18", num_classes=len(CLASSES), pretrained=False, freeze_backbone=True)
+    assert len(make_optimizer(frozen, tcfg).param_groups) == 1
+
+
+def test_apply_overrides():
+    train_cfg = {"freeze_backbone": False, "backbone_lr_factor": 1.0, "device": "auto"}
+    cfg = {"data": {"seed": 42}, "train": dict(train_cfg)}
+    assert apply_overrides(cfg) == {"data": {"seed": 42}, "train": train_cfg}
+    apply_overrides(cfg, seed=7, freeze_backbone=True, backbone_lr_factor=0.1, device="cpu")
+    assert cfg == {"data": {"seed": 7}, "train": {"freeze_backbone": True, "backbone_lr_factor": 0.1, "device": "cpu"}}
+
+
+def test_full_run_reports_macro_f1_and_gap(cfg):
+    metrics = train(cfg, epochs=1)  # no limit_batches: the val metrics are computed
+    assert 0 <= metrics["val_macro_f1"] <= 1
+    assert metrics["train_val_gap"] == pytest.approx(metrics["best_train_acc"] - metrics["best_val_acc"])
+    assert set(metrics["val_accuracy_per_source"]) == {"taco_official"}
+
+
+def test_smoke_run_skips_val_metrics(cfg):
+    assert train(cfg, epochs=1, limit_batches=1)["val_macro_f1"] is None
+
+
+def test_train_runs_with_frozen_backbone(cfg):
+    cfg["train"].update(freeze_backbone=True, backbone_lr_factor=0.1)
+    assert train(cfg, epochs=1, limit_batches=1)["epochs_run"] == 1
