@@ -35,6 +35,11 @@ loader:
     saturation: 0.2
     hue: 0.02
 
+gradcam:
+  n: 4                              # max correct and max misclassified images per class
+  alpha: 0.4                        # heatmap weight in the overlay
+  target_layer: layer4
+  colormap: jet
 train:
   run_name: baseline_resnet18
   output_dir: outputs               # run folder: outputs/<run_name>/
