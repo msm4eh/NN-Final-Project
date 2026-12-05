@@ -193,3 +193,12 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Why:** About 50 lines, no new dependency, and D-16 chose PyTorch for hook access. `autograd.grad` leaves the parameters' `.grad` untouched and leaves no tensor hook behind.
 - **Alternatives considered:** `pytorch-grad-cam`. Rejected because it adds a dependency for little code.
 - **Source:** #14
+
+### D-23: Embedding plots: standardise features, fixed t-SNE and UMAP settings
+- **Status:** Accepted
+- **Date / by:** 2026-12-05, team (#15 planning)
+- **Decision:** Plot the 512 pooled ResNet-18 features of the val images only. Standardise the features with `StandardScaler` (zero mean, unit variance per feature) before PCA, t-SNE and UMAP. t-SNE uses perplexity 30; UMAP keeps its defaults (`n_neighbors` 15, `min_dist` 0.1). All three use seed 42 (`embeddings:` in `configs/default.yaml`). The misclassified-points plot is made for the trained model only.
+- **Why:** Without scaling, a few features with large values would dominate the distances, so PCA would mostly show those features. Perplexity 30 and the UMAP defaults are common starting points, not tuned values. The ImageNet model's final layer is random, so its errors carry no meaning.
+- **Caveat for the report:** In t-SNE and UMAP, the distances between clusters and the cluster sizes do not mean much; only which points are neighbours does. PCA is the more faithful view, though it separates the classes less.
+- **Alternatives considered:** Projecting the raw features. Rejected for the reason above.
+- **Source:** #15

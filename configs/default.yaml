@@ -50,3 +50,9 @@ train:
   weight_decay: 0.01
   patience: 5                       # early stopping, in epochs without val loss improvement
   device: auto                      # auto = CUDA, else Apple GPU (mps), else CPU; use cpu to reproduce exactly
+
+embeddings:
+  seed: 42
+  perplexity: 30
+  n_neighbors: 15
+  min_dist: 0.1
