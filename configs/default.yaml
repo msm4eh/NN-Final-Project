@@ -61,6 +61,12 @@ embeddings:
   n_neighbors: 15
   min_dist: 0.1
 
+embedding_analysis:
+  cv_folds: 5
+  top_k: 3
+  probe_max_iter: 1000
+  probe_class_weight: balanced
+
 evaluate:
   output_prefix: eval_              # writes <run folder>/eval_<split>/ next to best.pt
   cm_cmap: Blues                    # colours of the confusion matrix

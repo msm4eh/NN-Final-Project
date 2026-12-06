@@ -226,3 +226,18 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Caveat for the report:** In t-SNE and UMAP, the distances between clusters and the cluster sizes do not mean much; only which points are neighbours does. PCA is the more faithful view, though it separates the classes less.
 - **Alternatives considered:** Projecting the raw features. Rejected for the reason above.
 - **Source:** #15
+
+### D-25: Embedding analysis: how the numbers are measured
+- **Status:** Accepted
+- **Date / by:** 2026-12-06, team (#17 planning and review)
+- **Decision:** `scripts/analyse_embeddings.py` measures the saved val embeddings of #15 only. Settings are in `embedding_analysis:` in `configs/default.yaml` (5 folds, 3 pairs, probe `max_iter` 1000, `class_weight` balanced); the seed is `embeddings.seed`.
+  - **Silhouette:** Euclidean, in all 512 standardised dimensions. A class with one row gets `nan` per class (scikit-learn scores it 0 in the overall mean).
+  - **Without TU Wien:** drop the `tuwien` rows first, then fit `StandardScaler` again on what is left. For the probe, also drop madaffald, because only one TACO madaffald crop remains in val. The silhouette keeps that crop (per-class `nan`, overall effect at most 1/504).
+  - **Closest pairs:** Euclidean distance between class means in the standardised space.
+  - **Top confusions:** share of true *a* predicted as *b* plus share of true *b* predicted as *a*, from the trained model's saved predictions; the raw counts are saved too.
+  - **Match:** the number of the 3 closest centroid pairs that are also among the 3 top confusions.
+  - **Probe:** `StandardScaler` + `LogisticRegression` refitted in each fold of `StratifiedGroupKFold` (grouped by `image_id`, D-12; shuffled with the seed). Macro-F1 averages over every class in the probe's input in every fold, with `zero_division=0`: all 7 classes on all rows, the 6 remaining classes without TU Wien.
+- **Why:** Only val embeddings exist (#15), so the probe uses grouped cross-validation on val instead of train/val; grouping by photo keeps crops of the same photo out of both sides, as in D-12. Macro-F1 because plast is 55% of val. A fixed class list keeps folds comparable when a fold misses a small class; madaffald is left out of that list in the no-TU-Wien probe, because a class with no rows would always score 0 and cap the macro-F1 at 6/7. Scaling inside each fold keeps held-out statistics out of the probe. Refitting the scaler without TU Wien keeps the island's spread from shaping the scale. Shares instead of counts in the confusions, so plast's size does not decide the ranking.
+- **Alternatives considered:** Extracting train embeddings for a train/val probe (more code and a new extraction; out of scope for #17). Scaling once on all rows before the folds (leaks held-out statistics). `labels=range(7)` in the no-TU-Wien probe (adds a class that is always 0).
+- **Caveat for the report:** In 512 dimensions, silhouette scores close to 0 are common even when a linear probe separates the classes reasonably, because distances concentrate. Read them as a comparison between the two models, not as an absolute measure.
+- **Source:** #17
