@@ -21,7 +21,7 @@ from src.labels import class_to_idx
 from src.split import load_crops
 
 ROOT = Path(__file__).resolve().parents[1]
-IMBALANCE_OPTIONS = ("none", "weighted_loss", "oversample")  # values of train.imbalance (#13, D-26)
+IMBALANCE_OPTIONS = ("none", "weighted_loss", "oversample")  # values of train.imbalance (#13, D-27)
 logger = logging.getLogger(__name__)
 
 

@@ -33,7 +33,7 @@ from src.split import load_crops
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG_COLUMNS = ["epoch", "train_loss", "train_acc", "val_loss", "val_acc", "lr"]
-UNRELIABLE_CLASS = "madaffald"  # its val scores are inflated, D-18; left out of one macro-F1 (D-26)
+UNRELIABLE_CLASS = "madaffald"  # its val scores are inflated, D-18; left out of one macro-F1 (D-27)
 logger = logging.getLogger(__name__)
 
 
@@ -106,7 +106,7 @@ def macro_f1_without(per_class: dict, excluded: str) -> float:
     """Mean F1 over all classes except one.
 
     The excluded class's images stay in the data, so mistakes into or out of it still
-    count for the other classes (D-26).
+    count for the other classes (D-27).
 
     Args:
         per_class: ``per_class`` from ``compute_metrics``: class name to a dict with ``f1``.
