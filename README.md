@@ -95,7 +95,7 @@ Learning-rate settings (#12), on val, mean ± std over seeds 1–3:
 | Full fine-tune, same lr | 0.600 ± 0.033 | 0.713 |
 | **Backbone lr ÷ 10 (chosen)** | **0.645 ± 0.030** | **0.748 ± 0.015** |
 
-Final model (backbone lr ÷ 10, seed 2):
+Final model (#12 setup, D-24: full fine-tune with backbone lr ÷ 10, seed 2, no imbalance handling). For comparison, the #10 baseline (same lr everywhere, D-22) reached 0.704 val accuracy.
 
 | Split | Accuracy | Macro-F1 | Accuracy on TACO | Accuracy on TU Wien |
 | --- | --- | --- | --- | --- |
@@ -104,8 +104,8 @@ Final model (backbone lr ÷ 10, seed 2):
 
 Key findings:
 - Most mistakes are predicted as plast (the largest class), especially metal, restaffald and glas.
-- Grad-CAM attention mostly falls inside the object's box, not the background (#16).
-- Our own kitchen photos of food were never predicted as madaffald (see limitations).
+- On the #10 baseline, Grad-CAM attention mostly falls inside the object's box, not the background (#16).
+- On the #10 baseline, our own kitchen photos of food were never predicted as madaffald (#16, see limitations).
 
 ### Figures
 
