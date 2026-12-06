@@ -18,6 +18,7 @@ A neural network that classifies photos of household waste into Copenhagen's was
 | `tests/` | pytest tests |
 | `data/` | Raw images and split CSVs. **Git-ignored** |
 | `outputs/` | Checkpoints, metrics, plots. **Git-ignored** |
+| `figures/` | Report figures (committed) and their source CSV; made by `scripts/make_figures.py` |
 
 ## Commands
 
