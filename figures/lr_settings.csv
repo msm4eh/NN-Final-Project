@@ -1,0 +1,4 @@
+setting,macro_f1,macro_f1_std,accuracy
+Frozen backbone,0.529,0.039,0.700
+Full fine-tune,0.600,0.033,0.713
+Backbone lr / 10,0.645,0.030,0.748
