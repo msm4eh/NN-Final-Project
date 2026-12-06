@@ -227,7 +227,7 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Alternatives considered:** Projecting the raw features. Rejected for the reason above.
 - **Source:** #15
 
-### D-25: Embedding analysis: how the numbers are measured
+### D-26: Embedding analysis: how the numbers are measured
 - **Status:** Accepted
 - **Date / by:** 2026-12-06, team (#17 planning and review)
 - **Decision:** `scripts/analyse_embeddings.py` measures the saved val embeddings of #15 only. Settings are in `embedding_analysis:` in `configs/default.yaml` (5 folds, 3 pairs, probe `max_iter` 1000, `class_weight` balanced); the seed is `embeddings.seed`.

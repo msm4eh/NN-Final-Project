@@ -58,7 +58,7 @@ def subset(data: dict[str, np.ndarray], mask: np.ndarray) -> dict[str, np.ndarra
 
 
 def without_tuwien(data: dict[str, np.ndarray], drop_class: str | None = None) -> dict[str, np.ndarray]:
-    """Drop the TU Wien rows and, optionally, one whole class (D-25).
+    """Drop the TU Wien rows and, optionally, one whole class (D-26).
 
     Args:
         data: Arrays with one row per image.
