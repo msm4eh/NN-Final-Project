@@ -1,11 +1,20 @@
-"""Tests for the evaluation script (issue #11). Uses hard-coded predictions and a tiny fake model."""
+"""Tests for the evaluation script (issue #11). Fake predictions, a tiny fake model and an untrained checkpoint."""
+import json
+
+import numpy as np
+import pandas as pd
 import pytest
 import torch
+import yaml
+from PIL import Image
 from sklearn.metrics import classification_report, f1_score
 from torch.utils.data import DataLoader, TensorDataset
 
-from src.evaluate import compute_metrics, predict
+from src.data import ROOT
+from src.evaluate import KNOWN_LIMITATION, compute_metrics, load_model, main, predict
 from src.labels import CLASSES
+from src.model import build_model
+from src.split import COLUMNS
 
 Y_TRUE = [0, 0, 1, 1, 2, 4, 4, 4, 5, 6]
 Y_PRED = [0, 1, 1, 1, 2, 4, 4, 3, 6, 6]
@@ -69,3 +78,64 @@ def test_predict_refuses_shuffled_loader():
     model, data = _fake_model_and_data()
     with pytest.raises(ValueError, match="shuffle"):
         predict(model, DataLoader(data, batch_size=4, shuffle=True))
+
+
+@pytest.fixture
+def run(tmp_path):
+    """Fake data dir (val/test split CSVs with tiny images), config file and untrained checkpoint."""
+    (tmp_path / "crops").mkdir()
+    (tmp_path / "splits").mkdir()
+    rng = np.random.default_rng(0)
+    for split in ("train", "val", "test"):
+        rows = []
+        for i, label in enumerate(CLASSES):
+            path = f"crops/{split}_{i}.png"
+            Image.fromarray(rng.integers(0, 256, (40, 30, 3), dtype=np.uint8)).save(tmp_path / path)
+            source = "tuwien" if label == "madaffald" else "taco_official"
+            rows.append((path, label, f"{split}/{i}.jpg", source))
+        pd.DataFrame(rows, columns=COLUMNS).to_csv(tmp_path / f"splits/{split}.csv", index=False)
+
+    cfg = yaml.safe_load((ROOT / "configs" / "default.yaml").read_text(encoding="utf-8"))
+    cfg["data"]["data_dir"] = str(tmp_path)
+    cfg["loader"].update(batch_size=4, num_workers=0)
+    cfg["train"]["device"] = "cpu"
+    (tmp_path / "cfg.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
+
+    torch.manual_seed(0)
+    model = build_model(cfg["train"]["model"], len(CLASSES), pretrained=False)
+    ckpt = tmp_path / "run" / "best.pt"
+    ckpt.parent.mkdir()
+    torch.save({"model_state": model.state_dict(), "config": cfg, "classes": CLASSES, "epoch": 3}, ckpt)
+    return tmp_path, ckpt
+
+
+def test_main_writes_outputs_in_csv_order(run):
+    tmp, ckpt = run
+    main(["--ckpt", str(ckpt), "--config", str(tmp / "cfg.yaml")])
+    out = ckpt.parent / "eval_val"
+    assert {p.name for p in out.iterdir()} == {"metrics.json", "predictions.csv", "confusion_matrix.png"}
+    preds, val = pd.read_csv(out / "predictions.csv"), pd.read_csv(tmp / "splits/val.csv")
+    assert list(preds.columns) == ["path", "image_id", "source", "true", "pred", "confidence"]
+    assert preds["path"].tolist() == sorted(val["path"])  # same order as the split CSV (sorted by path)
+    assert set(preds["pred"]) <= set(CLASSES)
+    metrics = json.loads((out / "metrics.json").read_text())
+    assert metrics["split"] == "val" and metrics["epoch"] == 3 and metrics["n"] == len(CLASSES)
+    assert metrics["known_limitations"] == [KNOWN_LIMITATION]
+    assert set(metrics["accuracy_per_source"]) == {"taco_official", "tuwien"}
+
+
+def test_test_split_only_on_request(run):
+    tmp, ckpt = run
+    test_csv = tmp / "splits/test.csv"
+    main(["--ckpt", str(ckpt), "--config", str(tmp / "cfg.yaml"), "--split", "test"])
+    assert (ckpt.parent / "eval_test" / "metrics.json").is_file()
+    test_csv.unlink()  # the default (val) run must not even open the test CSV
+    main(["--ckpt", str(ckpt), "--config", str(tmp / "cfg.yaml")])
+
+
+def test_load_model_rejects_wrong_classes(run):
+    _, ckpt = run
+    saved = torch.load(ckpt)
+    torch.save({**saved, "classes": list(reversed(CLASSES))}, ckpt)
+    with pytest.raises(ValueError, match="classes"):
+        load_model(ckpt)

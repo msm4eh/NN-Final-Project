@@ -1,14 +1,55 @@
 """Evaluate a trained checkpoint on the val (or, explicitly, test) split (issue #11).
 
+Usage, from the repo root: python -m src.evaluate --ckpt outputs/<run>/best.pt --split val
 Class names and their order come from ``src/labels.py``.
 """
 from __future__ import annotations
 
-import torch
-from sklearn.metrics import accuracy_score, classification_report
-from torch.utils.data import DataLoader, SequentialSampler
+import argparse
+import json
+from pathlib import Path
 
-from src.labels import CLASSES
+import matplotlib
+
+matplotlib.use("Agg")  # no display needed
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+import torch  # noqa: E402
+import yaml  # noqa: E402
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix  # noqa: E402
+from torch.utils.data import DataLoader, SequentialSampler  # noqa: E402
+
+from src.data import ROOT, get_dataloaders  # noqa: E402
+from src.labels import CLASSES  # noqa: E402
+from src.model import build_model  # noqa: E402
+from src.split import load_crops  # noqa: E402
+from src.train import pick_device  # noqa: E402
+
+KNOWN_LIMITATION = (
+    "No hazardous-waste class (D-07): batteries, aerosols, paint and bulbs will be sorted "
+    "into a wrong bin, which is wrong in Copenhagen."
+)
+
+
+def load_model(ckpt_path: Path) -> tuple[torch.nn.Module, dict]:
+    """Rebuild the trained model from a ``best.pt`` written by ``src/train.py`` (#10).
+
+    Args:
+        ckpt_path: Path to ``best.pt`` (keys ``model_state``, ``config``, ``classes``, ``epoch``).
+
+    Returns:
+        The model in eval mode, and the checkpoint dict.
+
+    Raises:
+        ValueError: If the checkpoint's classes differ from ``src/labels.py``.
+    """
+    ckpt = torch.load(ckpt_path, map_location="cpu")
+    if ckpt["classes"] != CLASSES:
+        raise ValueError(f"Checkpoint classes {ckpt['classes']} differ from configs/categories.yaml {CLASSES}")
+    model = build_model(ckpt["config"]["train"]["model"], len(CLASSES), pretrained=False)
+    model.load_state_dict(ckpt["model_state"])
+    return model.eval(), ckpt
 
 
 @torch.no_grad()
@@ -80,3 +121,74 @@ def compute_metrics(y_true: list[int], y_pred: list[int], sources: list[str]) ->
         "per_class": per_class,
         "accuracy_per_source": per_source,
     }
+
+
+def save_outputs(out_dir: Path, metrics: dict, rows: pd.DataFrame, y_pred: list[int], confidence: list[float],
+                 cmap: str) -> None:
+    """Write metrics.json, predictions.csv and confusion_matrix.png.
+
+    Args:
+        out_dir: Folder to write into; created if missing.
+        metrics: Output of ``compute_metrics`` (plus any extra keys to store).
+        rows: The split CSV rows, in the same order as ``y_pred``.
+        y_pred: Predicted class index per row.
+        confidence: Probability of the predicted class per row.
+        cmap: Matplotlib colormap for the confusion matrix.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+
+    preds = rows[["path", "image_id", "source"]].assign(
+        true=rows["label"], pred=[CLASSES[i] for i in y_pred], confidence=np.round(confidence, 4))
+    preds.to_csv(out_dir / "predictions.csv", index=False)
+
+    y_true = [CLASSES.index(label) for label in rows["label"]]
+    cm = confusion_matrix(y_true, y_pred, labels=list(range(len(CLASSES))), normalize="true")
+    fig, ax = plt.subplots(figsize=(7, 6))
+    ax.imshow(np.nan_to_num(cm), cmap=cmap, vmin=0, vmax=1)
+    ax.set(xticks=range(len(CLASSES)), yticks=range(len(CLASSES)), xticklabels=CLASSES, yticklabels=CLASSES,
+           xlabel="Predicted", ylabel="True", title="Confusion matrix (share of each true class)")
+    plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
+    for (i, j), value in np.ndenumerate(np.nan_to_num(cm)):
+        ax.text(j, i, f"{value:.2f}", ha="center", va="center", color="white" if value > 0.5 else "black")
+    fig.tight_layout()
+    fig.savefig(out_dir / "confusion_matrix.png", dpi=150)
+    plt.close(fig)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Evaluate a checkpoint on one split and save the results next to it.
+
+    Args:
+        argv: Command-line arguments; defaults to ``sys.argv[1:]``.
+    """
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--ckpt", type=Path, required=True, help="best.pt written by src/train.py")
+    parser.add_argument("--split", choices=["val", "test"], default="val",
+                        help="test is only used when asked for explicitly (AGENTS.md rule 6)")
+    parser.add_argument("--config", type=Path, default=ROOT / "configs" / "default.yaml")
+    args = parser.parse_args(argv)
+
+    with open(args.config, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+    loader = get_dataloaders(cfg, include_test=args.split == "test")[args.split]
+    data_dir = ROOT / cfg["data"]["data_dir"]
+    rows = load_crops(data_dir / cfg["data"]["splits_subdir"] / f"{args.split}.csv", cfg["data"]["sources"])
+
+    model, ckpt = load_model(args.ckpt)
+    y_true, y_pred, confidence = predict(model, loader, pick_device(cfg["train"]["device"]))
+    metrics = compute_metrics(y_true, y_pred, rows["source"].tolist())
+    metrics.update(split=args.split, checkpoint=str(args.ckpt), epoch=ckpt["epoch"],
+                   known_limitations=[KNOWN_LIMITATION])
+    out_dir = args.ckpt.parent / f"{cfg['evaluate']['output_prefix']}{args.split}"
+    save_outputs(out_dir, metrics, rows, y_pred, confidence, cfg["evaluate"]["cm_cmap"])
+
+    print(f"{args.split}: accuracy {metrics['accuracy']:.4f}, macro-F1 {metrics['macro_f1']:.4f} (n={metrics['n']})")
+    for source, acc in metrics["accuracy_per_source"].items():
+        print(f"  accuracy on {source}: {acc:.4f}")
+    print(f"Known limitation: {KNOWN_LIMITATION}")
+    print(f"Wrote metrics.json, predictions.csv and confusion_matrix.png to {out_dir}")
+
+
+if __name__ == "__main__":
+    main()
