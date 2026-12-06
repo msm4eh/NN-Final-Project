@@ -1,7 +1,7 @@
 """Numbers for the embedding plots: separation, closest classes, confusions, linear probe (issue #17).
 
 Every measure standardises the features with ``StandardScaler`` first (D-23); the probe does it
-inside each fold. Settings and their reasons: ``embedding_analysis`` in ``configs/default.yaml``, D-25.
+inside each fold. Settings and their reasons: ``embedding_analysis`` in ``configs/default.yaml``, D-26.
 """
 from __future__ import annotations
 
