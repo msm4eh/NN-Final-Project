@@ -107,6 +107,14 @@ Key findings:
 - Grad-CAM attention mostly falls inside the object's box, not the background (#16).
 - Our own kitchen photos of food were never predicted as madaffald (see limitations).
 
+### Figures
+
+All figures and the commands that make them: [figures/](figures/README.md).
+
+| Learning-rate settings (#12) | Confusion matrix (val) |
+| --- | --- |
+| ![](figures/lr_settings.png) | ![](figures/confusion_matrix_val.png) |
+
 ## Known limitations
 
 - **No hazardous-waste class** (D-07): batteries, aerosols, paint and bulbs go to a wrong bin.
