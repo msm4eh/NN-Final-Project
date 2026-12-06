@@ -24,7 +24,6 @@ from src.data import ROOT, get_dataloaders  # noqa: E402
 from src.labels import CLASSES  # noqa: E402
 from src.model import build_model  # noqa: E402
 from src.split import load_crops  # noqa: E402
-from src.train import pick_device  # noqa: E402
 
 KNOWN_LIMITATION = (
     "No hazardous-waste class (D-07): batteries, aerosols, paint and bulbs will be sorted "
@@ -168,6 +167,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="test is only used when asked for explicitly (AGENTS.md rule 6)")
     parser.add_argument("--config", type=Path, default=ROOT / "configs" / "default.yaml")
     args = parser.parse_args(argv)
+    from src.train import pick_device  # here, not at the top: src/train.py imports this module (#12)
 
     with open(args.config, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
