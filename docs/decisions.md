@@ -172,6 +172,16 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Why:** These are common fine-tuning defaults, not tuned values; hyperparameter search is out of scope for #10. Class weights are left out because imbalance is the subject of #13.
 - **Result:** Best val accuracy 0.7044 (epoch 2) against a majority baseline of 0.5509; early stop after epoch 7.
 - **Source:** #10, PR #35
+- **Partly superseded by D-24:** the single learning rate for all layers.
+
+### D-24: Use a lower learning rate for the backbone
+- **Status:** Accepted
+- **Date / by:** 2026-12-06, Penelope (experiment #12)
+- **Decision:** Fine-tune all layers, with the backbone at one tenth of the final layer's learning rate (`train.backbone_lr_factor: 0.1`; final layer `lr` 3e-4).
+- **Why:** Over 3 seeds, val macro-F1 was 0.645 ± 0.030 with this setting, against 0.600 ± 0.033 with the same learning rate everywhere and 0.529 ± 0.039 with a frozen backbone. The lower backbone rate beat the same-rate setting in every seed (by 0.034 to 0.054), though with 3 seeds and a small val set the difference is modest.
+- **Alternatives considered:** Frozen backbone (underfits, gap 0.05); same learning rate for all layers (the #10 baseline, D-22).
+- **Supersedes:** the single learning rate in D-22.
+- **Source:** #12
 
 ---
 
