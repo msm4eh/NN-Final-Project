@@ -45,6 +45,8 @@ train:
   output_dir: outputs               # run folder: outputs/<run_name>/
   model: resnet18
   pretrained: true
+  freeze_backbone: false            # true = train only the final layer
+  backbone_lr_factor: 0.1           # backbone lr = lr * this (1.0 = same lr everywhere)
   epochs: 30
   lr: 0.0003
   weight_decay: 0.01
