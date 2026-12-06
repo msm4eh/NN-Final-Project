@@ -95,17 +95,18 @@ Learning-rate settings (#12), on val, mean ± std over seeds 1–3:
 | Full fine-tune, same lr | 0.600 ± 0.033 | 0.713 |
 | **Backbone lr ÷ 10 (chosen)** | **0.645 ± 0.030** | **0.748 ± 0.015** |
 
-Final model (#12 setup, D-24: full fine-tune with backbone lr ÷ 10, seed 2, no imbalance handling). For comparison, the #10 baseline (same lr everywhere, D-22) reached 0.704 val accuracy.
+Final model (#12 setup, D-24: full fine-tune with backbone lr ÷ 10, seed 2, no imbalance handling, trained on CPU). For comparison, the #10 baseline (same lr everywhere, D-22) reached 0.704 val accuracy.
 
 | Split | Accuracy | Macro-F1 | Accuracy on TACO | Accuracy on TU Wien |
 | --- | --- | --- | --- | --- |
 | Val | 0.762 | 0.678 | 0.754 | 1.000 |
-| Test | TBD | TBD | TBD | TBD |
+| Test | 0.736 | 0.639 | 0.726 | 1.000 |
 
 Key findings:
 - Most mistakes are predicted as plast (the largest class), especially metal, restaffald and glas.
 - On the #10 baseline, Grad-CAM attention mostly falls inside the object's box, not the background (#16).
 - On the #10 baseline, our own kitchen photos of food were never predicted as madaffald (#16, see limitations).
+- Imbalance handling (#13) raises papir recall from 0.14 to 0.49 but doesn't improve macro-F1, so the final model uses none.
 
 ### Figures
 
@@ -119,7 +120,7 @@ All figures and the commands that make them: [figures/](figures/README.md).
 
 - **No hazardous-waste class** (D-07): batteries, aerosols, paint and bulbs go to a wrong bin.
 - **Madaffald relies on the background** (D-18): all madaffald images come from TU Wien, which the model scores 100% on, likely from the background rather than the food.
-- **Class imbalance** (#13): small classes like papir and glas have low recall.
+- **Class imbalance** (#13): small classes like papir and glas have low recall; weighted loss and oversampling didn't raise macro-F1 (D-27).
 - **Only official TACO** (D-21): the unofficial annotations weren't available.
 
 Every design choice and its reason is in [docs/decisions.md](docs/decisions.md).
