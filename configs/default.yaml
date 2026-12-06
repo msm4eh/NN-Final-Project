@@ -56,3 +56,7 @@ embeddings:
   perplexity: 30
   n_neighbors: 15
   min_dist: 0.1
+
+evaluate:
+  output_prefix: eval_              # writes <run folder>/eval_<split>/ next to best.pt
+  cm_cmap: Blues                    # colours of the confusion matrix
