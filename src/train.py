@@ -25,7 +25,7 @@ from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR
 from torch.utils.data import DataLoader
 
-from src.data import get_dataloaders
+from src.data import IMBALANCE_OPTIONS, get_dataloaders
 from src.evaluate import compute_metrics, predict
 from src.labels import CLASSES
 from src.model import build_model, keep_frozen_backbone_in_eval
@@ -33,6 +33,7 @@ from src.split import load_crops
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG_COLUMNS = ["epoch", "train_loss", "train_acc", "val_loss", "val_acc", "lr"]
+UNRELIABLE_CLASS = "madaffald"  # its val scores are inflated, D-18; left out of one macro-F1 (D-26)
 logger = logging.getLogger(__name__)
 
 
@@ -81,6 +82,43 @@ def majority_baseline(train_targets: list[int], val_targets: list[int]) -> float
     return sum(t == majority for t in val_targets) / len(val_targets)
 
 
+def class_weights(targets: list[int], n_classes: int) -> torch.Tensor:
+    """Cross-entropy class weights ``n_total / (n_classes * n_class)`` (issue #13).
+
+    Args:
+        targets: Class index of each training image.
+        n_classes: Number of classes.
+
+    Returns:
+        Float tensor of shape ``(n_classes,)``; a perfectly balanced set gives all ones.
+
+    Raises:
+        ValueError: If a class has no images, so its weight would be infinite.
+    """
+    counts = Counter(targets)
+    missing = [c for c in range(n_classes) if counts[c] == 0]
+    if missing:
+        raise ValueError(f"Classes {missing} have no training images; cannot weight them")
+    return torch.tensor([len(targets) / (n_classes * counts[c]) for c in range(n_classes)], dtype=torch.float)
+
+
+def macro_f1_without(per_class: dict, excluded: str) -> float:
+    """Mean F1 over all classes except one.
+
+    The excluded class's images stay in the data, so mistakes into or out of it still
+    count for the other classes (D-26).
+
+    Args:
+        per_class: ``per_class`` from ``compute_metrics``: class name to a dict with ``f1``.
+        excluded: Name of the class to leave out of the mean.
+
+    Returns:
+        Unweighted mean of the remaining classes' F1.
+    """
+    scores = [m["f1"] for name, m in per_class.items() if name != excluded]
+    return sum(scores) / len(scores)
+
+
 def make_optimizer(model: nn.Module, tcfg: dict) -> AdamW:
     """Build AdamW with one learning rate for the final layer and one for the backbone.
 
@@ -105,6 +143,7 @@ def apply_overrides(
     freeze_backbone: bool = False,
     backbone_lr_factor: float | None = None,
     device: str | None = None,
+    imbalance: str | None = None,
 ) -> dict:
     """Apply command-line overrides to the config, so the saved config.yaml shows them.
 
@@ -114,6 +153,7 @@ def apply_overrides(
         freeze_backbone: If True, sets ``train.freeze_backbone``.
         backbone_lr_factor: If given, replaces ``train.backbone_lr_factor``.
         device: If given (e.g. ``"cpu"``), replaces ``train.device``.
+        imbalance: If given (``none``, ``weighted_loss`` or ``oversample``), replaces ``train.imbalance``.
 
     Returns:
         The same config.
@@ -126,6 +166,8 @@ def apply_overrides(
         cfg["train"]["backbone_lr_factor"] = backbone_lr_factor
     if device is not None:
         cfg["train"]["device"] = device
+    if imbalance is not None:
+        cfg["train"]["imbalance"] = imbalance
     return cfg
 
 
@@ -203,12 +245,16 @@ def train(
     device = pick_device(tcfg["device"])
     loaders = get_dataloaders(cfg)  # train and val only
     model = build_model(tcfg["model"], len(CLASSES), tcfg["pretrained"], tcfg["freeze_backbone"]).to(device)
-    criterion = nn.CrossEntropyLoss()
+    imbalance = tcfg["imbalance"]  # get_dataloaders has checked it; oversampling happens there
+    weights = class_weights(loaders["train"].dataset.targets, len(CLASSES)) if imbalance == "weighted_loss" else None
+    train_criterion = nn.CrossEntropyLoss(weight=None if weights is None else weights.to(device))
+    val_criterion = nn.CrossEntropyLoss()  # always unweighted, so every option picks its epoch the same way
     optimizer = make_optimizer(model, tcfg)
     scheduler = CosineAnnealingLR(optimizer, T_max=epochs)
 
     baseline = majority_baseline(loaders["train"].dataset.targets, loaders["val"].dataset.targets)
     logger.info("Seed %d, device %s, majority baseline val acc %.4f", seed, device, baseline)
+    logger.info("Imbalance handling: %s%s", imbalance, "" if weights is None else f", class weights {weights.tolist()}")
 
     with open(out_dir / "config.yaml", "w", encoding="utf-8") as f:
         yaml.safe_dump({**cfg, "run": {"seed": seed, "epochs": epochs, "limit_batches": limit_batches}}, f)
@@ -221,8 +267,8 @@ def train(
         writer.writerow(LOG_COLUMNS)
         for epoch in range(1, epochs + 1):
             lr = optimizer.param_groups[0]["lr"]
-            train_loss, train_acc = run_epoch(model, loaders["train"], criterion, device, optimizer, limit_batches)
-            val_loss, val_acc = run_epoch(model, loaders["val"], criterion, device, None, limit_batches)
+            train_loss, train_acc = run_epoch(model, loaders["train"], train_criterion, device, optimizer, limit_batches)
+            val_loss, val_acc = run_epoch(model, loaders["val"], val_criterion, device, None, limit_batches)
             scheduler.step()
             epochs_run = epoch
             writer.writerow([epoch, f"{train_loss:.6f}", f"{train_acc:.6f}", f"{val_loss:.6f}", f"{val_acc:.6f}", f"{lr:.8f}"])
@@ -238,7 +284,7 @@ def train(
                     logger.info("Early stopping: no val loss improvement for %d epochs", stale)
                     break
 
-    val_macro_f1, val_acc_per_source = None, None
+    val_macro_f1, val_macro_f1_without, val_acc_per_source = None, None, None
     if limit_batches is None:  # smoke runs skip the extra full pass over val
         model.load_state_dict(torch.load(out_dir / "best.pt", map_location=device)["model_state"])
         y_true, y_pred, _ = predict(model, loaders["val"], device)
@@ -247,6 +293,7 @@ def train(
         sources = load_crops(val_csv, data_cfg["sources"])["source"].tolist()  # same order as the loader
         val_metrics = compute_metrics(y_true, y_pred, sources)
         val_macro_f1, val_acc_per_source = val_metrics["macro_f1"], val_metrics["accuracy_per_source"]
+        val_macro_f1_without = macro_f1_without(val_metrics["per_class"], UNRELIABLE_CLASS)
 
     metrics = {
         "run_name": run_name,
@@ -261,6 +308,7 @@ def train(
         "best_train_acc": best["train_acc"],
         "train_val_gap": best["train_acc"] - best["val_acc"],
         "val_macro_f1": val_macro_f1,
+        f"val_macro_f1_without_{UNRELIABLE_CLASS}": val_macro_f1_without,
         "val_accuracy_per_source": val_acc_per_source,
         "majority_baseline_val_acc": baseline,
         "beats_majority_baseline": best["val_acc"] > baseline,
@@ -285,11 +333,12 @@ def main() -> None:
     parser.add_argument("--freeze-backbone", action="store_true", help="train only the final layer")
     parser.add_argument("--backbone-lr-factor", type=float, help="backbone lr = train.lr * this factor")
     parser.add_argument("--device", help="override train.device, e.g. cpu, mps or cuda")
+    parser.add_argument("--imbalance", choices=IMBALANCE_OPTIONS, help="override train.imbalance")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     with open(args.config, encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
-    apply_overrides(cfg, args.seed, args.freeze_backbone, args.backbone_lr_factor, args.device)
+    apply_overrides(cfg, args.seed, args.freeze_backbone, args.backbone_lr_factor, args.device, args.imbalance)
     train(cfg, args.epochs, args.limit_batches, args.run_name)
 
 
