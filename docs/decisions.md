@@ -186,6 +186,15 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Supersedes:** the single learning rate in D-22.
 - **Source:** #12
 
+### D-27: How class imbalance options and macro-F1 without madaffald are computed
+- **Status:** Accepted
+- **Date / by:** 2026-12-06, Cosette (#13)
+- **Decision:** `train.imbalance` (default `none`, override `--imbalance`) chooses one of three options. `weighted_loss` uses cross-entropy with class weights `n_total / (n_classes × n_class)`, counted on the train split. `oversample` replaces shuffling of the train loader with a `WeightedRandomSampler`: each image gets weight `1 / n_class`, draws are with replacement, one epoch is as many draws as the train split has images, and the sampler is seeded with `data.seed`. Val loss, and so early stopping and the choice of `best.pt`, is always unweighted. `metrics.json` also gets `val_macro_f1_without_madaffald`: the mean F1 of the other 6 classes, with madaffald images kept in val, so mistakes into or out of madaffald still count against the other classes.
+- **Why:** The train split is dominated by plast (D-13) and the baseline favours it (#16). An unweighted val loss makes all options pick their epoch the same way, so differences come from training only. madaffald scores are unreliable (D-18), so a macro-F1 without them shows whether the rare TACO classes actually improve. Keeping madaffald images (instead of dropping them first) matches `f1_score(..., labels=<6 classes>, average="macro")` and does not hide confusions with madaffald.
+- **Alternatives considered:** Dropping madaffald images before computing macro-F1 (rejected: hides confusions with madaffald); weighting the val loss too (rejected: options would pick epochs by different criteria).
+- **Result:** Over seeds 1 to 3, val macro-F1 was 0.643 ± 0.020 (none), 0.631 ± 0.012 (weighted_loss) and 0.643 ± 0.021 (oversample), and val accuracy 0.747, 0.718 and 0.699. Both options raise papir recall (0.14 to 0.31 and 0.49) but lower plast recall (0.88 to about 0.80), so macro-F1 does not improve. The default stays `none`. `oversample` is the better choice if catching papir matters more than plast accuracy.
+- **Source:** #13
+
 ---
 
 ## Explainability

@@ -53,6 +53,7 @@ train:
   lr: 0.0003
   weight_decay: 0.01
   patience: 5                       # early stopping, in epochs without val loss improvement
+  imbalance: none                   # none | weighted_loss | oversample
   device: auto                      # auto = CUDA, else Apple GPU (mps), else CPU; use cpu to reproduce exactly
 
 embeddings:

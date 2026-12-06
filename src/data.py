@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import logging
 import random
+from collections import Counter
 from pathlib import Path
 from typing import Callable
 
 import numpy as np
 import torch
 from PIL import Image, ImageOps
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from torchvision import transforms
 from torchvision.transforms import InterpolationMode
 
@@ -20,6 +21,7 @@ from src.labels import class_to_idx
 from src.split import load_crops
 
 ROOT = Path(__file__).resolve().parents[1]
+IMBALANCE_OPTIONS = ("none", "weighted_loss", "oversample")  # values of train.imbalance (#13, D-27)
 logger = logging.getLogger(__name__)
 
 
@@ -130,23 +132,52 @@ def seed_worker(worker_id: int) -> None:
     np.random.seed(seed)
 
 
+def make_oversampler(targets: list[int], seed: int) -> WeightedRandomSampler:
+    """Build a sampler that draws every class about equally often (issue #13).
+
+    Each image gets weight ``1 / n_class``, the inverse of its class's image count.
+    Images are drawn with replacement, and one epoch is ``len(targets)`` draws.
+
+    Args:
+        targets: Class index of each training image.
+        seed: Seed of the sampler's own random generator.
+
+    Returns:
+        The seeded WeightedRandomSampler.
+    """
+    counts = Counter(targets)
+    weights = torch.tensor([1.0 / counts[t] for t in targets], dtype=torch.double)
+    return WeightedRandomSampler(
+        weights, num_samples=len(targets), replacement=True, generator=torch.Generator().manual_seed(seed)
+    )
+
+
 def get_dataloaders(cfg: dict, include_test: bool = False) -> dict[str, DataLoader]:
     """Build the train and val loaders, and the test loader only on request.
 
-    Shuffling uses ``data.seed``. With ``num_workers`` 0, augmentation uses the
-    global PyTorch seed, which the calling script must set.
+    Shuffling uses ``data.seed``. With ``train.imbalance: oversample`` the train
+    loader draws with ``make_oversampler`` (seeded with ``data.seed``) instead of
+    shuffling; val and test are never affected. With ``num_workers`` 0,
+    augmentation uses the global PyTorch seed, which the calling script must set.
 
     Args:
-        cfg: Full config with ``data`` and ``loader`` sections.
+        cfg: Full config with ``data``, ``loader`` and ``train`` sections.
         include_test: Also build the test loader (AGENTS.md rule 6).
 
     Returns:
         Mapping from split name to its DataLoader.
+
+    Raises:
+        ValueError: If ``train.imbalance`` is not one of ``IMBALANCE_OPTIONS``.
     """
     data_cfg, loader_cfg = cfg["data"], cfg["loader"]
+    imbalance = cfg["train"]["imbalance"]
+    if imbalance not in IMBALANCE_OPTIONS:
+        raise ValueError(f"train.imbalance must be one of {IMBALANCE_OPTIONS}, got {imbalance!r}")
+    oversample = imbalance == "oversample"
     data_dir = ROOT / data_cfg["data_dir"]  # an absolute data_dir is used as it is
     seed = data_cfg["seed"]
-    logger.info("Train loader shuffle seed: %d", seed)
+    logger.info("Train loader %s seed: %d", "oversampler" if oversample else "shuffle", seed)
 
     loaders = {}
     for name in ("train", "val") + (("test",) if include_test else ()):
@@ -157,10 +188,12 @@ def get_dataloaders(cfg: dict, include_test: bool = False) -> dict[str, DataLoad
             data_cfg["sources"],
             build_transforms(loader_cfg, train),
         )
+        sampler = make_oversampler(dataset.targets, seed) if train and oversample else None
         loaders[name] = DataLoader(
             dataset,
             batch_size=loader_cfg["batch_size"],
-            shuffle=train,
+            shuffle=train and sampler is None,
+            sampler=sampler,
             num_workers=loader_cfg["num_workers"],
             worker_init_fn=seed_worker,
             generator=torch.Generator().manual_seed(seed),

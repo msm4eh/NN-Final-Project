@@ -12,7 +12,17 @@ from PIL import Image
 from src.labels import CLASSES
 from src.model import build_model
 from src.split import COLUMNS
-from src.train import apply_overrides, majority_baseline, make_optimizer, pick_device, run_epoch, train
+import src.train
+from src.train import (
+    apply_overrides,
+    class_weights,
+    macro_f1_without,
+    majority_baseline,
+    make_optimizer,
+    pick_device,
+    run_epoch,
+    train,
+)
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "default.yaml"
 
@@ -130,3 +140,58 @@ def test_smoke_run_skips_val_metrics(cfg):
 def test_train_runs_with_frozen_backbone(cfg):
     cfg["train"].update(freeze_backbone=True, backbone_lr_factor=0.1)
     assert train(cfg, epochs=1, limit_batches=1)["epochs_run"] == 1
+
+
+def test_class_weights():
+    weights = class_weights([0, 0, 0, 1], n_classes=2)  # 4 / (2 * 3) and 4 / (2 * 1)
+    assert weights.tolist() == pytest.approx([2 / 3, 2.0])
+    assert class_weights([0, 1, 2], n_classes=3).tolist() == pytest.approx([1.0, 1.0, 1.0])
+
+
+def test_class_weights_rejects_empty_class():
+    with pytest.raises(ValueError, match=r"\[1\]"):
+        class_weights([0, 0, 2], n_classes=3)
+
+
+def test_macro_f1_without():
+    per_class = {"madaffald": {"f1": 1.0}, "plast": {"f1": 0.8}, "pap": {"f1": 0.2}}
+    assert macro_f1_without(per_class, "madaffald") == pytest.approx(0.5)
+
+
+def test_apply_overrides_imbalance():
+    cfg = {"data": {"seed": 42}, "train": {"imbalance": "none"}}
+    assert apply_overrides(cfg)["train"]["imbalance"] == "none"
+    assert apply_overrides(cfg, imbalance="oversample")["train"]["imbalance"] == "oversample"
+
+
+@pytest.mark.parametrize("option", ["none", "weighted_loss", "oversample"])
+def test_val_loss_is_always_unweighted(cfg, monkeypatch, option):
+    seen = []  # (training?, criterion weight) per run_epoch call
+
+    def spy(model, loader, criterion, device, optimizer=None, limit_batches=None):
+        seen.append((optimizer is not None, criterion.weight))
+        return run_epoch(model, loader, criterion, device, optimizer, limit_batches)
+
+    train_csv = Path(cfg["data"]["data_dir"]) / "splits" / "train.csv"
+    rows = pd.read_csv(train_csv)
+    plast = rows[rows["label"] == "plast"]
+    pd.concat([rows, plast, plast]).to_csv(train_csv, index=False)  # plast 6 images, every other class 2
+
+    monkeypatch.setattr(src.train, "run_epoch", spy)
+    cfg["train"]["imbalance"] = option
+    train(cfg, epochs=1, limit_batches=1)
+    (train_step, train_weight), (val_step, val_weight) = seen
+    assert train_step and not val_step
+    assert val_weight is None
+    if option == "weighted_loss":
+        n_total, n = 2 * len(CLASSES) + 4, len(CLASSES)
+        expected = [n_total / (n * (6 if c == "plast" else 2)) for c in CLASSES]
+        assert train_weight.tolist() == pytest.approx(expected)
+    else:
+        assert train_weight is None
+
+
+def test_full_run_reports_macro_f1_without_madaffald(cfg):
+    metrics = train(cfg, epochs=1)
+    assert 0 <= metrics["val_macro_f1_without_madaffald"] <= 1
+    assert train(cfg, epochs=1, limit_batches=1)["val_macro_f1_without_madaffald"] is None
