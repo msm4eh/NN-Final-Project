@@ -11,7 +11,7 @@ from sklearn.metrics import classification_report, f1_score
 from torch.utils.data import DataLoader, TensorDataset
 
 from src.data import ROOT
-from src.evaluate import KNOWN_LIMITATION, compute_metrics, load_model, main, predict
+from src.evaluate import KNOWN_LIMITATION, compute_metrics, load_model, main, predict, save_misclassified_grid
 from src.labels import CLASSES
 from src.model import build_model
 from src.split import COLUMNS
@@ -113,7 +113,8 @@ def test_main_writes_outputs_in_csv_order(run):
     tmp, ckpt = run
     main(["--ckpt", str(ckpt), "--config", str(tmp / "cfg.yaml")])
     out = ckpt.parent / "eval_val"
-    assert {p.name for p in out.iterdir()} == {"metrics.json", "predictions.csv", "confusion_matrix.png"}
+    assert {p.name for p in out.iterdir()} == {"metrics.json", "predictions.csv", "confusion_matrix.png",
+                                               "misclassified.png"}
     preds, val = pd.read_csv(out / "predictions.csv"), pd.read_csv(tmp / "splits/val.csv")
     assert list(preds.columns) == ["path", "image_id", "source", "true", "pred", "confidence"]
     assert preds["path"].tolist() == sorted(val["path"])  # same order as the split CSV (sorted by path)
@@ -139,3 +140,28 @@ def test_load_model_rejects_wrong_classes(run):
     torch.save({**saved, "classes": list(reversed(CLASSES))}, ckpt)
     with pytest.raises(ValueError, match="classes"):
         load_model(ckpt)
+
+def _fake_images(folder, n):
+    rng = np.random.default_rng(0)
+    paths = []
+    for i in range(n):
+        paths.append(f"img{i}.png")
+        Image.fromarray(rng.integers(0, 256, (40, 30, 3), dtype=np.uint8)).save(folder / paths[-1])
+    return paths
+
+
+def test_misclassified_grid_picks_most_confident_wrong(tmp_path):
+    rows = pd.DataFrame({"path": _fake_images(tmp_path, 6), "label": [CLASSES[0]] * 6})
+    y_pred = [0, 1, 1, 2, 0, 1]  # rows 0 and 4 are right, so they are skipped even though confident
+    confidence = [0.9, 0.5, 0.8, 0.7, 0.99, 0.6]
+    out = tmp_path / "misclassified.png"
+    assert save_misclassified_grid(out, rows, y_pred, confidence, tmp_path, n=2) == [2, 3]
+    assert out.is_file()
+
+
+def test_misclassified_grid_with_fewer_mistakes_than_n(tmp_path):
+    rows = pd.DataFrame({"path": _fake_images(tmp_path, 6), "label": [CLASSES[0]] * 6})
+    out = tmp_path / "misclassified.png"
+    shown = save_misclassified_grid(out, rows, [0, 1, 1, 2, 0, 1], [0.9, 0.5, 0.8, 0.7, 0.99, 0.6], tmp_path, n=16)
+    assert shown == [2, 3, 5, 1] and out.is_file()
+    assert save_misclassified_grid(out, rows, [0] * 6, [0.9] * 6, tmp_path, n=16) == []  # no mistakes: no crash

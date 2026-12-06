@@ -70,3 +70,4 @@ embedding_analysis:
 evaluate:
   output_prefix: eval_              # writes <run folder>/eval_<split>/ next to best.pt
   cm_cmap: Blues                    # colours of the confusion matrix
+  n_misclassified: 16               # images in misclassified.png (most confident wrong predictions)
