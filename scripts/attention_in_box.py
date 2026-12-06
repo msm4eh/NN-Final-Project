@@ -3,7 +3,7 @@
 Usage, from the repo root:
     python scripts/attention_in_box.py --ckpt outputs/baseline_resnet18/best.pt
 Only the val split is read; there is no option for test (AGENTS.md rule 6).
-How the share is defined: docs/decisions.md D-24.
+How the share is defined: docs/decisions.md D-25.
 """
 from __future__ import annotations
 

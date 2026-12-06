@@ -149,10 +149,13 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 - **Source:** #9
 
 ### D-18: Near-duplicate TU Wien photos across splits
-- **Status:** Open
-- **Question:** The split (#8) only removes byte-identical files. All 119 TU Wien photos come from one bin over six months, so near-identical photos can land in both train and test and make madaffald look better than it is. Do we need a near-duplicate check (e.g. grouping photos taken close in time)?
-- **To decide in:** #16
-- **Source:** review of PR #28
+- **Status:** Accepted as a known limitation
+- **Date / by:** 2026-12-06, Cosette (#16)
+- **Question:** The split (#8) only removes byte-identical files. All 119 TU Wien photos come from one bin over six months, so near-identical photos can land in both train and test and make madaffald look better than it is. Do we need a near-duplicate check?
+- **Evidence:** madaffald looks far easier than it is. Val accuracy is 1.000 on TU Wien vs 0.694 on TACO (#11). The TU Wien photos form their own island in the embeddings, already before fine-tuning (#15, D-23). The only TACO food image in val is misclassified, and none of 8 own kitchen photos, including unpackaged food, was called madaffald (#16).
+- **Decision:** No near-duplicate grouping is added. Near-duplicates and the shared bin background (D-02) both inflate madaffald, and we can't tell them apart with this data. madaffald scores on our val and test sets are reported as unreliable.
+- **Follow-up:** More varied food-waste photos would be needed to fix it.
+- **Source:** review of PR #28, #11, #15, #16
 
 ### D-20: Flag boxes that fall mostly outside the upright photo
 - **Status:** Accepted
@@ -187,7 +190,7 @@ Statuses: **Accepted**, **Superseded**, **Open** (still to be decided).
 
 ## Explainability
 
-### D-24: How "attention in box" is measured
+### D-25: How "attention in box" is measured
 - **Status:** Accepted
 - **Date / by:** 2026-12-05, Cosette
 - **Decision:** For each TACO crop in val, the share is the Grad-CAM mass on pixels whose centre lies inside the object's box, divided by the total mass, at the 224×224 network input. Grad-CAM targets the predicted class. The box is the raw annotation box (not the padded crop window), recomputed from the annotation JSON with `pad_and_clip_box`, clipped to the crop window (boxes can extend past the photo edge, D-20), then mapped through pad-to-square and resize. The box's share of the input area is reported next to it as the value a uniform heatmap would give. An all-zero heatmap gives no value (NaN).
