@@ -2,6 +2,8 @@
 
 An image classifier that sorts photos of household waste into Copenhagen's waste sorting categories, using transfer learning on a pretrained CNN (PyTorch). We also look at what the model has learned with Grad-CAM heatmaps and embedding plots (PCA, t-SNE, UMAP).
 
+**Problem:** waste put in the wrong bin can't be recycled. Given a photo of one item, the model picks one of Copenhagen's 7 bins. It is a fine-tuned ResNet-18 trained on cropped objects from TACO plus food-waste photos from TU Wien.
+
 Access data here: 
 - TACO: https://drive.google.com/file/d/1CTpIK4eI_UvPEsTt35dtYKXQNeJCk3TJ/view
 - TU Wien: https://drive.google.com/file/d/1ar-aXw25KmKQ-Yg4XHSmgl-OZRepj49h/view?usp=sharing
@@ -32,7 +34,7 @@ Sources:
 - TACO (https://github.com/pedropro/TACO): the Google Drive link above. Official annotations are used for training, validation and test; unofficial annotations for training only.
 - TU Wien (https://researchdata.tuwien.ac.at/records/27k90-dvw73) "Image Dataset of Domestic Organic Waste and Non-Organic Contaminants" (Wolling and Pal, CC BY 4.0, DOI 10.48436/27k90-dvw73) : food waste data
 
-Known limitation: there is no hazardous-waste class. The model cannot recognize batteries, aerosols, paint or bulbs and will sort them into another bin.
+Known limitation: no hazardous-waste class (see [Known limitations](#known-limitations)).
 
 ### Download the data
 
@@ -64,6 +66,55 @@ The TACO download contains no `annotations_unofficial.json`, so for now only off
 
 1. Crop each TACO object into its own image (script added in #23): `python scripts/make_crops.py` → `data/crops/crops.csv`
 2. Split by photo (#8): `python scripts/prepare_data.py --seed 42` → `data/splits/{train,val,test}.csv`, plus a per-class count table
+
+## Reproduce the results
+
+Run from the repo root after preparing the split. Outputs go to `outputs/` (git-ignored).
+
+```bash
+python -m src.train --run-name final --seed 2                        # final model (backbone lr ÷ 10, D-24)
+python -m src.evaluate --ckpt outputs/final/best.pt --split val      # metrics, predictions, confusion matrix
+python scripts/run_gradcam.py --ckpt outputs/final/best.pt           # Grad-CAM heatmaps
+python scripts/attention_in_box.py --ckpt outputs/final/best.pt      # how much attention falls on the object
+python scripts/plot_embeddings.py --ckpt outputs/final/best.pt       # PCA, t-SNE, UMAP
+python scripts/analyse_embeddings.py --run final                     # embedding analysis
+```
+
+The test split is used once, at the end: `python -m src.evaluate --ckpt outputs/final/best.pt --split test`.
+
+**Mac:** if training crashes on the Apple GPU (mps), add `--device cpu` to `src.train`, and give the other scripts a CPU config:
+`sed 's/^\(  device:\) auto/\1 cpu/' configs/default.yaml > outputs/cpu.yaml`, then pass `--config outputs/cpu.yaml`.
+
+## Results
+
+Learning-rate settings (#12), on val, mean ± std over seeds 1–3:
+
+| Setting | Macro-F1 | Accuracy |
+| --- | --- | --- |
+| Frozen backbone | 0.529 ± 0.039 | 0.700 |
+| Full fine-tune, same lr | 0.600 ± 0.033 | 0.713 |
+| **Backbone lr ÷ 10 (chosen)** | **0.645 ± 0.030** | **0.748 ± 0.015** |
+
+Final model (backbone lr ÷ 10, seed 2):
+
+| Split | Accuracy | Macro-F1 | Accuracy on TACO | Accuracy on TU Wien |
+| --- | --- | --- | --- | --- |
+| Val | 0.762 | 0.678 | 0.754 | 1.000 |
+| Test | TBD | TBD | TBD | TBD |
+
+Key findings:
+- Most mistakes are predicted as plast (the largest class), especially metal, restaffald and glas.
+- Grad-CAM attention mostly falls inside the object's box, not the background (#16).
+- Our own kitchen photos of food were never predicted as madaffald (see limitations).
+
+## Known limitations
+
+- **No hazardous-waste class** (D-07): batteries, aerosols, paint and bulbs go to a wrong bin.
+- **Madaffald relies on the background** (D-18): all madaffald images come from TU Wien, which the model scores 100% on, likely from the background rather than the food.
+- **Class imbalance** (#13): small classes like papir and glas have low recall.
+- **Only official TACO** (D-21): the unofficial annotations weren't available.
+
+Every design choice and its reason is in [docs/decisions.md](docs/decisions.md).
 
 
 ## Project layout

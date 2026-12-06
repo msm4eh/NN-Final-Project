@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math 
 from pathlib import Path
 
 import matplotlib
@@ -17,6 +18,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import torch  # noqa: E402
 import yaml  # noqa: E402
+from PIL import Image  # noqa: E402
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix  # noqa: E402
 from torch.utils.data import DataLoader, SequentialSampler  # noqa: E402
 
@@ -154,6 +156,40 @@ def save_outputs(out_dir: Path, metrics: dict, rows: pd.DataFrame, y_pred: list[
     fig.savefig(out_dir / "confusion_matrix.png", dpi=150)
     plt.close(fig)
 
+def save_misclassified_grid(out_path: Path, rows: pd.DataFrame, y_pred: list[int], confidence: list[float],
+                            data_dir: Path, n: int) -> list[int]:
+    """Save a grid of the wrong predictions the model was most confident about.
+
+    Args:
+        out_path: PNG file to write.
+        rows: The split CSV rows (``path``, ``label``), in the same order as ``y_pred``.
+        y_pred: Predicted class index per row.
+        confidence: Probability of the predicted class per row.
+        data_dir: Folder the ``path`` column is relative to.
+        n: Maximum number of images; fewer are shown if the model made fewer mistakes.
+
+    Returns:
+        The row numbers shown, most confident first.
+    """
+    labels, paths = rows["label"].tolist(), rows["path"].tolist()
+    wrong = [i for i in range(len(labels)) if CLASSES.index(labels[i]) != y_pred[i]]
+    shown = sorted(wrong, key=lambda i: -confidence[i])[:n]
+
+    cols = math.ceil(math.sqrt(n))  # 16 -> 4x4
+    grid_rows = math.ceil(n / cols)
+    fig, axes = plt.subplots(grid_rows, cols, figsize=(3 * cols, 3.3 * grid_rows), squeeze=False)
+    for ax in axes.ravel():
+        ax.axis("off")
+    for ax, i in zip(axes.ravel(), shown):
+        with Image.open(data_dir / paths[i]) as img:
+            ax.imshow(img.convert("RGB"))
+        ax.set_title(f"true: {labels[i]}\npred: {CLASSES[y_pred[i]]} ({confidence[i]:.2f})", fontsize=8)
+    fig.suptitle(f"Most confident wrong predictions ({len(shown)} of {len(wrong)})")
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    return shown
+
 
 def main(argv: list[str] | None = None) -> None:
     """Evaluate a checkpoint on one split and save the results next to it.
@@ -182,13 +218,15 @@ def main(argv: list[str] | None = None) -> None:
                    known_limitations=[KNOWN_LIMITATION])
     out_dir = args.ckpt.parent / f"{cfg['evaluate']['output_prefix']}{args.split}"
     save_outputs(out_dir, metrics, rows, y_pred, confidence, cfg["evaluate"]["cm_cmap"])
+    shown = save_misclassified_grid(out_dir / "misclassified.png", rows, y_pred, confidence, data_dir,
+                                    cfg["evaluate"]["n_misclassified"])
 
     print(f"{args.split}: accuracy {metrics['accuracy']:.4f}, macro-F1 {metrics['macro_f1']:.4f} (n={metrics['n']})")
     for source, acc in metrics["accuracy_per_source"].items():
         print(f"  accuracy on {source}: {acc:.4f}")
     print(f"Known limitation: {KNOWN_LIMITATION}")
-    print(f"Wrote metrics.json, predictions.csv and confusion_matrix.png to {out_dir}")
-
+    print(f"Wrote metrics.json, predictions.csv, confusion_matrix.png and misclassified.png "
+          f"({len(shown)} images) to {out_dir}")
 
 if __name__ == "__main__":
     main()
