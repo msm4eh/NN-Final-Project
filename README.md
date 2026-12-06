@@ -31,7 +31,7 @@ pytest
 Classes (7): madaffald, restaffald, papir, pap, plast, metal, glas. Defined in `configs/categories.yaml`, which also maps each source label to a class. 
 
 Sources:
-- TACO (https://github.com/pedropro/TACO): the Google Drive link above. Official annotations are used for training, validation and test; unofficial annotations for training only.
+- TACO (https://github.com/pedropro/TACO): the Google Drive link above. Official annotations are used for training, validation and test. Unofficial annotations would be train-only, but they aren't in the download, so they aren't used (D-21).
 - TU Wien (https://researchdata.tuwien.ac.at/records/27k90-dvw73) "Image Dataset of Domestic Organic Waste and Non-Organic Contaminants" (Wolling and Pal, CC BY 4.0, DOI 10.48436/27k90-dvw73) : food waste data
 
 Known limitation: no hazardous-waste class (see [Known limitations](#known-limitations)).
@@ -74,10 +74,12 @@ Run from the repo root after preparing the split. Outputs go to `outputs/` (git-
 ```bash
 python -m src.train --run-name final --seed 2                        # final model (backbone lr ÷ 10, D-24)
 python -m src.evaluate --ckpt outputs/final/best.pt --split val      # metrics, predictions, confusion matrix
-python scripts/run_gradcam.py --ckpt outputs/final/best.pt           # Grad-CAM heatmaps
+python scripts/run_gradcam.py --ckpt outputs/final/best.pt --output outputs/final/gradcam   # Grad-CAM heatmaps
 python scripts/attention_in_box.py --ckpt outputs/final/best.pt      # how much attention falls on the object
 python scripts/plot_embeddings.py --ckpt outputs/final/best.pt       # PCA, t-SNE, UMAP
+python scripts/plot_embeddings.py --pretrained                       # ImageNet embeddings, needed by the next step
 python scripts/analyse_embeddings.py --run final                     # embedding analysis
+python scripts/make_figures.py --run final                           # copies the figures into figures/
 ```
 
 The test split is used once, at the end: `python -m src.evaluate --ckpt outputs/final/best.pt --split test`.
@@ -119,7 +121,7 @@ All figures and the commands that make them: [figures/](figures/README.md).
 ## Known limitations
 
 - **No hazardous-waste class** (D-07): batteries, aerosols, paint and bulbs go to a wrong bin.
-- **Madaffald relies on the background** (D-18): all madaffald images come from TU Wien, which the model scores 100% on, likely from the background rather than the food.
+- **Madaffald scores are unreliable** (D-18): 119 of 127 madaffald images come from TU Wien, which the model scores 100% on, likely because of the shared bin background and near-duplicate photos rather than the food.
 - **Class imbalance** (#13): small classes like papir and glas have low recall; weighted loss and oversampling didn't raise macro-F1 (D-27).
 - **Only official TACO** (D-21): the unofficial annotations weren't available.
 
